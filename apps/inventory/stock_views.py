@@ -11,7 +11,7 @@ from apps.access.services import has_permission
 from apps.core.tenancy import get_current_org_id
 from apps.organizations.models import Organization
 
-from .models import InventoryItem, StockLedgerEntry, StockMovement, StockReservation, Store, StoreUserAccess
+from .models import InventoryItem, StockCount, StockLedgerEntry, StockMovement, StockReservation, Store, StoreUserAccess
 from .permissions import InventoryPermission
 from .stock_serializers import (
     StockMovementCreateSerializer, StockMovementReadSerializer,
