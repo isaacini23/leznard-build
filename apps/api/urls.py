@@ -11,6 +11,7 @@ from . import (
     tenant_space_views,
     views,
 )
+from apps.payments import banking_views
 
 urlpatterns = [
     path("me/", views.MeView.as_view()),
@@ -37,6 +38,15 @@ urlpatterns = [
         "invitations/<uuid:invitation_id>/revoke/",
         views.RevokeAccountantInvitationView.as_view(),
     ),
+    path("bank-accounts/", banking_views.BankAccountListCreateView.as_view()),
+    path("bank-accounts/<uuid:pk>/", banking_views.BankAccountDetailView.as_view()),
+    path("bank-accounts/<uuid:pk>/opening-balance/", banking_views.BankOpeningBalanceView.as_view()),
+    path("bank-transfers/", banking_views.BankTransferView.as_view()),
+    path("bank-transactions/", banking_views.BankTransactionListView.as_view()),
+    path("bank-transactions/import/", banking_views.BankStatementImportView.as_view()),
+    path("bank-transactions/<uuid:pk>/match/", banking_views.BankTransactionMatchView.as_view()),
+    path("bank-reconciliations/", banking_views.BankReconciliationListCreateView.as_view()),
+    path("bank-reconciliations/<uuid:pk>/complete/", banking_views.BankReconciliationCompleteView.as_view()),
     path("accounts/", accounting_views.AccountListCreateView.as_view()),
     path("accounts/<uuid:pk>/", accounting_views.AccountDetailView.as_view()),
     path("journals/", accounting_views.JournalListCreateView.as_view()),
