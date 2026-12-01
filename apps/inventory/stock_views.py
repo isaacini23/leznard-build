@@ -45,8 +45,14 @@ class StockMovementListCreateView(APIView):
     permission_map = {"GET": "inventory.stock.view", "POST": "inventory.stock.movement.manage"}
 
     def get(self, request):
-        rows = StockMovement.objects.prefetch_related("lines", "lines__item")
-        return Response(StockMovementReadSerializer(rows, many=True).data)
+        rows = StockMovement.objects.prefetch_related("lines", "lines__item", "lines__from_store", "lines__to_store")
+        visible = [
+            movement for movement in rows
+            if all(_can_store(request.user, store)
+                   for line in movement.lines.all()
+                   for store in (line.from_store, line.to_store) if store)
+        ]
+        return Response(StockMovementReadSerializer(visible, many=True).data)
 
     def post(self, request):
         serializer = StockMovementCreateSerializer(data=request.data)
@@ -88,7 +94,11 @@ class StockMovementDetailView(APIView):
 
     def get(self, request, pk):
         movement = StockMovement.objects.prefetch_related("lines", "lines__item").filter(pk=pk).first()
-        if movement is None:
+        if movement is None or not all(
+            _can_store(request.user, store)
+            for line in movement.lines.all()
+            for store in (line.from_store, line.to_store) if store
+        ):
             return Response(status=404)
         return Response(StockMovementReadSerializer(movement).data)
 
@@ -170,7 +180,8 @@ class StockReservationListCreateView(APIView):
 
     def get(self, request):
         rows = StockReservation.objects.select_related("item", "store")
-        return Response(StockReservationReadSerializer(rows, many=True).data)
+        visible = [row for row in rows if _can_store(request.user, row.store)]
+        return Response(StockReservationReadSerializer(visible, many=True).data)
 
     def post(self, request):
         serializer = StockReservationCreateSerializer(data=request.data)
@@ -211,7 +222,8 @@ class StockCountListCreateView(APIView):
 
     def get(self, request):
         rows = StockCount.objects.select_related("store").prefetch_related("lines", "lines__item")
-        return Response(StockCountReadSerializer(rows, many=True).data)
+        visible = [row for row in rows if _can_store(request.user, row.store)]
+        return Response(StockCountReadSerializer(visible, many=True).data)
 
     def post(self, request):
         serializer = StockCountCreateSerializer(data=request.data)
