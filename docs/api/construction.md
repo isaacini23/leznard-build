@@ -22,7 +22,7 @@ Permissions: `construction.project.view` to read, `construction.project.manage` 
 - `POST /claims/{id}/pay/` `{account, amount?}` pays the net (gross minus retention). `POST /claims/{id}/release-retention/` `{account, amount?}` pays held retention, only after the net is paid. Retention is simply the part of the bill left unpaid, so accounts payable always shows exactly what is held. `POST /claims/{id}/cancel/` cancels a draft claim.
 
 ## Report
-`GET /projects/{id}/summary/`: contract (original, approved variations, current value, billed, left to bill, received, client owes), costs (budget, actual and pending costs, remaining, active subcontract value, claims to date, remaining subcontract commitment and retention held), profit (to date and expected margin) and every budget line with actual, remaining, percent used and an over-budget flag.
+`GET /projects/{id}/summary/`: contract (original, approved variations, current value, billed, left to bill, received, client owes), costs (budget, actual and pending costs, remaining, active subcontract value, claims to date, remaining subcontract commitment and retention held), profit (to date and expected margin) and every budget line with actual, pending, remaining, percent used, over-budget and over-committed flags.
 
 Not included yet: site diaries, daily labour records and equipment logs.
 
