@@ -83,6 +83,19 @@ class BankManagementTests(TestCase):
             tx = BankTransaction.objects.get(statement_import=batch)
             self.assertEqual(tx.amount, Decimal("500"))
 
+    def test_foreign_currency_statement_import_is_rejected_until_fx_is_supported(self):
+        with organization_context(self.org.pk):
+            foreign_bank = BankAccount.objects.create(
+                name="USD operating account", kind=BankAccount.Kind.BANK,
+                currency="USD", ledger_account=self.bank_ledger,
+            )
+            with self.assertRaises(ValidationError):
+                import_bank_statement(
+                    foreign_bank,
+                    csv_text="date,amount\\n2026-01-03,100\\n",
+                    filename="usd.csv",
+                )
+
     def test_completed_reconciliation_periods_cannot_overlap(self):
         with organization_context(self.org.pk):
             BankReconciliation.objects.create(
