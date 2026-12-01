@@ -65,3 +65,37 @@ StoreUserAccess grants a specific active organisation member view access and, op
 This batch creates only catalogue, measurement units/conversions, stores, locations and store access. It does not create stock balances, stock movements, reservations, purchase orders, goods receipts, material requests, issues, returns, transfers, stock counts, valuation, accounting entries or BOQ material consumption.
 
 Store and location records do not represent quantities on hand. Creating a store, item or unit conversion has no accounting effect.
+
+
+## Stock ledger and reservations (Batch 2)
+
+All operational endpoints require an authenticated session, an active organisation and the corresponding inventory permission. Store access is checked in addition to organisation permissions. Balances are calculated from posted ledger events; draft movements do not affect on-hand quantities.
+
+| Method | Endpoint | Permission |
+|---|---|---|
+| GET, POST | /stock-movements/ | stock.view / stock.movement.manage |
+| GET | /stock-movements/{id}/ | stock.view |
+| POST | /stock-movements/{id}/post/ | stock.movement.manage |
+| GET | /stock-balances/ | stock.view |
+| GET | /stock-ledger/ | stock.view |
+| GET, POST | /reservations/ | stock.view / stock.reservation.manage |
+| POST | /reservations/{id}/release/ | stock.reservation.manage |
+
+### Movement types
+
+- Receipt: increases one destination store.
+- Issue: decreases one source store, and is rejected if it would consume reserved stock or create a negative balance.
+- Transfer: decreases the source and increases the destination in one database transaction.
+- Adjustment: records a reasoned increase or decrease at one store.
+
+Movement creation requires a caller-supplied idempotency key unique within the organisation. Reusing a key returns the existing movement rather than creating a duplicate. Only draft movements can be posted. Posting locks affected stores in stable order, validates available stock and writes signed ledger events atomically. A failed posting leaves no partial ledger entries.
+
+Posted ledger entries are append-only through the model API. Corrections must be made with a new compensating movement; posted movement records cannot be posted a second time.
+
+### Balances and reservations
+
+GET /stock-balances/ optionally accepts item and store UUID filters. It returns on-hand, reserved and available quantities. GET /stock-ledger/ optionally accepts the same filters and returns the movement history visible to the user.
+
+Reservations reduce available stock without changing on-hand stock. They can be released once; released, fulfilled or cancelled reservations are no longer counted as active. Reservation creation and movement posting serialize on the store row to protect concurrent availability checks.
+
+Quantities in this batch are stored in the inventory item's base unit. Automatic unit conversion, lot/serial allocation, stock counts, costing/valuation, purchase receipt integration, accounting journals and construction BOQ consumption are deferred.
