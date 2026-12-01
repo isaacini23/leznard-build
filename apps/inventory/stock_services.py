@@ -14,25 +14,27 @@ from .models import (
 
 
 def stock_balance(item, store):
-    # Internal stock calculations must not depend on the caller's active tenant
-    # context. Scope explicitly to the item's organization to avoid both
-    # false zero balances and cross-tenant aggregation.
-    total = StockLedgerEntry.unscoped.filter(
-        organization_id=item.organization_id, item=item, store=store
-    ).aggregate(total=Sum("quantity_delta"))["total"]
+    # RLS is enforced by PostgreSQL as well as the Django tenant manager.
+    # Establish the item's tenant context before querying the ledger.
+    with organization_context(item.organization_id):
+        total = StockLedgerEntry.unscoped.filter(
+            organization_id=item.organization_id, item=item, store=store
+        ).aggregate(total=Sum("quantity_delta"))["total"]
     return total or Decimal("0")
 
 
 def reserved_quantity(item, store, *, exclude_reservation=None):
-    rows = StockReservation.unscoped.filter(
-        organization_id=item.organization_id,
-        item=item,
-        store=store,
-        status=StockReservation.Status.ACTIVE,
-    )
-    if exclude_reservation:
-        rows = rows.exclude(pk=exclude_reservation)
-    return rows.aggregate(total=Sum("quantity"))["total"] or Decimal("0")
+    with organization_context(item.organization_id):
+        rows = StockReservation.unscoped.filter(
+            organization_id=item.organization_id,
+            item=item,
+            store=store,
+            status=StockReservation.Status.ACTIVE,
+        )
+        if exclude_reservation:
+            rows = rows.exclude(pk=exclude_reservation)
+        total = rows.aggregate(total=Sum("quantity"))["total"]
+    return total or Decimal("0")
 
 
 def available_quantity(item, store):
