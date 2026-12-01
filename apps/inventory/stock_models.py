@@ -149,6 +149,12 @@ class StockReservation(TenantModel):
         ordering = ["-created_at"]
         indexes = [models.Index(fields=["organization", "item", "store", "status"], name="inv_reservation_lookup_idx")]
 
+    def save(self, *args, **kwargs):
+        if self.organization_id is None:
+            self.organization_id = get_current_org_id()
+        self.full_clean()
+        super().save(*args, **kwargs)
+
     def clean(self):
         super().clean()
         if self.quantity is not None and self.quantity <= 0:
