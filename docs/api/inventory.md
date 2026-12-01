@@ -99,3 +99,13 @@ GET /stock-balances/ optionally accepts item and store UUID filters. It returns 
 Reservations reduce available stock without changing on-hand stock. They can be released once; released, fulfilled or cancelled reservations are no longer counted as active. Reservation creation and movement posting serialize on the store row to protect concurrent availability checks.
 
 Quantities in this batch are stored in the inventory item's base unit. Automatic unit conversion, lot/serial allocation, stock counts, costing/valuation, purchase receipt integration, accounting journals and construction BOQ consumption are deferred.
+
+
+### Stock counts
+
+| Method | Endpoint | Permission |
+|---|---|---|
+| GET, POST | /stock-counts/ | stock.view / stock.movement.manage |
+| POST | /stock-counts/{id}/post/ | stock.movement.manage |
+
+A stock count snapshots the system quantity for each item when the count is created. Posting rejects stale counts if stock changed after the snapshot. Count variances are posted as ordinary, reasoned adjustment movements through the same ledger and stock-availability controls. A count with no variance can be posted without creating an adjustment movement. Posted counts and their lines are not editable through the API.
