@@ -163,3 +163,70 @@ class StockReservation(TenantModel):
             raise ValidationError({"item": "Item must belong to this organization."})
         if self.store_id and self.store.organization_id != self.organization_id:
             raise ValidationError({"store": "Store must belong to this organization."})
+
+
+class StockCount(TenantModel):
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        POSTED = "posted", "Posted"
+
+    store = models.ForeignKey(Store, on_delete=models.PROTECT, related_name="stock_counts")
+    reference = models.CharField(max_length=100)
+    count_date = models.DateField()
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="inventory_counts_created")
+    posted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="inventory_counts_posted")
+    posted_at = models.DateTimeField(null=True, blank=True)
+    adjustment_movement = models.OneToOneField(StockMovement, on_delete=models.PROTECT, null=True, blank=True, related_name="stock_count")
+
+    class Meta:
+        ordering = ["-count_date", "-created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "reference"], name="inv_stock_count_ref_uniq"),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.store_id and self.store.organization_id != self.organization_id:
+            raise ValidationError({"store": "Stock count store must belong to this organization."})
+        if self.status == self.Status.POSTED and (not self.posted_at or not self.posted_by_id or not self.adjustment_movement_id):
+            raise ValidationError("Posted stock counts require posting details and an adjustment movement.")
+
+    def save(self, *args, **kwargs):
+        if self.organization_id is None:
+            self.organization_id = get_current_org_id()
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+
+class StockCountLine(TenantModel):
+    stock_count = models.ForeignKey(StockCount, on_delete=models.PROTECT, related_name="lines")
+    item = models.ForeignKey(InventoryItem, on_delete=models.PROTECT, related_name="stock_count_lines")
+    system_quantity = models.DecimalField(max_digits=20, decimal_places=6)
+    counted_quantity = models.DecimalField(max_digits=20, decimal_places=6)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["stock_count", "item"], name="inv_stock_count_item_uniq"),
+            models.CheckConstraint(condition=Q(system_quantity__gte=0), name="inv_stock_count_system_nonneg"),
+            models.CheckConstraint(condition=Q(counted_quantity__gte=0), name="inv_stock_count_counted_nonneg"),
+        ]
+
+    @property
+    def variance(self):
+        return self.counted_quantity - self.system_quantity
+
+    def clean(self):
+        super().clean()
+        if self.stock_count_id and self.organization_id != self.stock_count.organization_id:
+            raise ValidationError({"stock_count": "Count line must belong to its stock count's organization."})
+        if self.stock_count_id and self.stock_count.status != StockCount.Status.DRAFT:
+            raise ValidationError("Posted stock counts cannot be edited.")
+        if self.item_id and self.item.organization_id != self.organization_id:
+            raise ValidationError({"item": "Item must belong to this organization."})
+
+    def save(self, *args, **kwargs):
+        if self.organization_id is None:
+            self.organization_id = get_current_org_id()
+        self.full_clean()
+        super().save(*args, **kwargs)
