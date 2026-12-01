@@ -82,7 +82,7 @@ def post_stock_movement(movement, *, posted_by):
                         "quantity": f"Insufficient available stock for {line.item.sku} in {source.code}."
                     })
                 ledger_rows.append(StockLedgerEntry(
-                    movement_line=line, item=line.item, store=source,
+                    organization_id=locked.organization_id, movement_line=line, item=line.item, store=source,
                     location=line.from_location, quantity_delta=-line.quantity,
                 ))
             if kind in (StockMovement.MovementType.RECEIPT, StockMovement.MovementType.TRANSFER) or (
@@ -92,7 +92,7 @@ def post_stock_movement(movement, *, posted_by):
                 destination = line.to_store or line.from_store
                 location = line.to_location or line.from_location
                 ledger_rows.append(StockLedgerEntry(
-                    movement_line=line, item=line.item, store=destination,
+                    organization_id=locked.organization_id, movement_line=line, item=line.item, store=destination,
                     location=location, quantity_delta=line.quantity,
                 ))
         StockLedgerEntry.objects.bulk_create(ledger_rows)
