@@ -8,8 +8,8 @@ from django.utils import timezone
 from apps.core.tenancy import organization_context
 
 from .models import (
-    InventoryItem, StockLedgerEntry, StockMovement, StockMovementLine,
-    StockReservation, Store,
+    InventoryItem, StockCount, StockCountLine, StockLedgerEntry, StockMovement,
+    StockMovementLine, StockReservation, Store,
 )
 
 
@@ -135,4 +135,77 @@ def change_reservation_status(reservation, *, status):
         locked.status = status
         locked.released_at = timezone.now()
         locked.save(update_fields=["status", "released_at", "updated_at"])
+        return locked
+
+
+
+@transaction.atomic
+def create_stock_count(organization, *, store, count_date, reference, created_by, lines):
+    with organization_context(organization.pk):
+        Store.unscoped.select_for_update().get(pk=store.pk)
+        count = StockCount.objects.create(
+            store=store, count_date=count_date, reference=reference,
+            created_by=created_by,
+        )
+        seen = set()
+        for row in lines:
+            item = InventoryItem.objects.filter(pk=row["item"], is_active=True).first()
+            if item is None:
+                raise ValidationError({"item": "Every counted item must be active and belong to this organization."})
+            if item.pk in seen:
+                raise ValidationError({"lines": "An item may appear only once in a stock count."})
+            seen.add(item.pk)
+            StockCountLine.objects.create(
+                stock_count=count, item=item,
+                system_quantity=stock_balance(item, store),
+                counted_quantity=Decimal(str(row["counted_quantity"])),
+            )
+        return count
+
+
+@transaction.atomic
+def post_stock_count(stock_count, *, posted_by):
+    with organization_context(stock_count.organization_id):
+        locked = StockCount.objects.select_for_update().get(pk=stock_count.pk)
+        if locked.status != StockCount.Status.DRAFT:
+            raise ValidationError("Only draft stock counts can be posted.")
+        Store.unscoped.select_for_update().get(pk=locked.store_id)
+        lines = list(StockCountLine.objects.select_for_update().select_related("item").filter(stock_count=locked))
+        if not lines:
+            raise ValidationError("A stock count must contain at least one counted item.")
+        adjustments = []
+        for line in lines:
+            current = stock_balance(line.item, locked.store)
+            if current != line.system_quantity:
+                raise ValidationError({
+                    "stock_count": f"Stock for {line.item.sku} changed after the count began. Start a new count."
+                })
+            variance = line.counted_quantity - line.system_quantity
+            if variance > 0:
+                adjustments.append({
+                    "item": line.item, "quantity": variance,
+                    "to_store": locked.store,
+                    "adjustment_direction": StockMovementLine.AdjustmentDirection.INCREASE,
+                })
+            elif variance < 0:
+                adjustments.append({
+                    "item": line.item, "quantity": -variance,
+                    "from_store": locked.store,
+                    "adjustment_direction": StockMovementLine.AdjustmentDirection.DECREASE,
+                })
+        movement = None
+        if adjustments:
+            movement = create_stock_movement(
+                locked.organization, movement_type=StockMovement.MovementType.ADJUSTMENT,
+                movement_date=locked.count_date, created_by=posted_by,
+                idempotency_key=f"stock-count:{locked.pk}",
+                reference=locked.reference, reason="Stock count variance",
+                lines=adjustments,
+            )
+            post_stock_movement(movement, posted_by=posted_by)
+        locked.status = StockCount.Status.POSTED
+        locked.posted_by = posted_by
+        locked.posted_at = timezone.now()
+        locked.adjustment_movement = movement
+        locked.save(update_fields=["status", "posted_by", "posted_at", "adjustment_movement", "updated_at"])
         return locked
