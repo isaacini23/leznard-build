@@ -55,10 +55,10 @@ def create_stock_movement(organization, *, movement_type, movement_date, created
 @transaction.atomic
 def post_stock_movement(movement, *, posted_by):
     with organization_context(movement.organization_id):
-        locked = StockMovement.unscoped.select_for_update().get(pk=movement.pk)
+        locked = StockMovement.unscoped.select_for_update(of=("self",)).get(pk=movement.pk)
         if locked.status != StockMovement.Status.DRAFT:
             raise ValidationError("Only draft stock movements can be posted.")
-        lines = list(StockMovementLine.unscoped.select_for_update().select_related(
+        lines = list(StockMovementLine.unscoped.select_for_update(of=("self",)).select_related(
             "item", "from_store", "to_store", "from_location", "to_location"
         ).filter(movement=locked))
         if not lines:
