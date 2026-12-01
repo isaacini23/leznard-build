@@ -122,3 +122,44 @@ def test_stock_api_is_permission_and_store_scoped(client, org_a, user_a):
         "item": str(item.pk), "sku": item.sku, "store": str(store_a.pk),
         "store_code": store_a.code, "on_hand": "0", "reserved": "0", "available": "0",
     }]
+
+
+@pytest.mark.django_db
+def test_stock_count_posts_variance_as_adjustment(org_a, user_a):
+    from apps.inventory.stock_services import create_stock_count, post_stock_count
+
+    item, store_a, _ = _inventory_fixture(org_a, user_a)
+    receipt = create_stock_movement(
+        org_a, movement_type="receipt", movement_date="2026-12-01",
+        created_by=user_a, idempotency_key="count-receipt",
+        lines=[{"item": item, "quantity": "15", "to_store": store_a}],
+    )
+    post_stock_movement(receipt, posted_by=user_a)
+    count = create_stock_count(
+        org_a, store=store_a, count_date="2026-12-01", reference="COUNT-001",
+        created_by=user_a, lines=[{"item": item.pk, "counted_quantity": "12"}],
+    )
+    posted = post_stock_count(count, posted_by=user_a)
+    assert posted.status == "posted"
+    assert stock_balance(item, store_a) == Decimal("12.000000")
+    assert posted.adjustment_movement.status == "posted"
+
+
+@pytest.mark.django_db
+def test_stock_count_rejects_stale_snapshot(org_a, user_a):
+    from apps.inventory.stock_services import create_stock_count, post_stock_count
+
+    item, store_a, _ = _inventory_fixture(org_a, user_a)
+    count = create_stock_count(
+        org_a, store=store_a, count_date="2026-12-01", reference="COUNT-STALE",
+        created_by=user_a, lines=[{"item": item.pk, "counted_quantity": "5"}],
+    )
+    receipt = create_stock_movement(
+        org_a, movement_type="receipt", movement_date="2026-12-01",
+        created_by=user_a, idempotency_key="count-stale-receipt",
+        lines=[{"item": item, "quantity": "3", "to_store": store_a}],
+    )
+    post_stock_movement(receipt, posted_by=user_a)
+    with pytest.raises(ValidationError):
+        post_stock_count(count, posted_by=user_a)
+    assert count.status == "draft"
