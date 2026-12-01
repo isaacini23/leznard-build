@@ -27,7 +27,11 @@ def test_summary_and_rent_owed_follow_real_activity():
     owed = call(c, "get", "/api/v1/reports/rent-owed/", org).json()
     assert len(owed) == 1 and owed[0]["amount_due"] == "120000.00" and owed[0]["tenant"] == "Ada Tenant"
 
-    call(c, "post", f"/api/v1/rent-charges/{charge['id']}/pay/", org, {"amount": "50000", "payment_date": "2027-02-03"})
+    from apps.accounting.models import Account
+    from apps.core.tenancy import organization_context
+    with organization_context(org):
+        bank = str(Account.objects.filter(account_type="bank").first().pk)
+    call(c, "post", f"/api/v1/rent-charges/{charge['id']}/pay/", org, {"amount": "50000", "payment_date": "2027-02-03", "account": bank})
     owed = call(c, "get", "/api/v1/reports/rent-owed/", org).json()
     assert owed[0]["amount_due"] == "70000.00"
 
