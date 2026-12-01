@@ -117,7 +117,7 @@ class StockLedgerEntry(TenantModel):
         ordering = ["created_at", "id"]
         constraints = [
             models.UniqueConstraint(fields=["movement_line", "store"], name="inv_ledger_line_store_uniq"),
-            models.CheckConstraint(condition=~Q(quantity_delta=0), name="inv_ledger_delta_nonzero"),
+            models.CheckConstraint(condition=Q(quantity_delta__gt=0) | Q(quantity_delta__lt=0), name="inv_ledger_delta_nonzero"),
         ]
         indexes = [
             models.Index(fields=["organization", "item", "store"], name="inv_ledger_item_store_idx"),
