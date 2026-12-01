@@ -7,6 +7,7 @@ from django.db.models import Q
 
 from apps.core.models import TenantModel
 from apps.core.tenancy import get_current_org_id
+from apps.core.tenancy import get_current_org_id
 
 
 class StockMovement(TenantModel):
@@ -39,6 +40,8 @@ class StockMovement(TenantModel):
         ]
 
     def save(self, *args, **kwargs):
+        if self.organization_id is None:
+            self.organization_id = get_current_org_id()
         self.full_clean()
         super().save(*args, **kwargs)
 
