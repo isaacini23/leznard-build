@@ -548,15 +548,17 @@ class SiteDiaryCorrection(_Validated):
             _same_company(self, "report", self.report)
             if self.report.status == DailySiteReport.Status.DRAFT:
                 raise ValidationError({"report": "Corrections are only available after report submission."})
-        if not self.reason.strip():
+        if not (self.reason or "").strip():
             raise ValidationError({"reason": "A correction reason is required."})
-        if self.requested_by_id and self.organization_id:
+        if self.organization_id:
             from apps.organizations.models import Membership
-            if not Membership.objects.filter(
-                user_id=self.requested_by_id, organization_id=self.organization_id,
-                status=Membership.Status.ACTIVE,
-            ).exists():
-                raise ValidationError({"requested_by": "The requester must be an active organization member."})
+            for field in ("requested_by", "decided_by"):
+                user_id = getattr(self, f"{field}_id")
+                if user_id and not Membership.objects.filter(
+                    user_id=user_id, organization_id=self.organization_id,
+                    status=Membership.Status.ACTIVE,
+                ).exists():
+                    raise ValidationError({field: "This user must be an active member of this organization."})
         if not isinstance(self.proposed_changes, dict) or not self.proposed_changes:
             raise ValidationError({"proposed_changes": "Provide at least one proposed field change."})
         invalid = set(self.proposed_changes) - set(DailySiteReport.CONTENT_FIELDS)
