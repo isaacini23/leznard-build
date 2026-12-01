@@ -102,6 +102,33 @@ def create_bank_transfer(*, source, destination, amount, transfer_date, referenc
         return post_journal_entry(entry, posted_by=posted_by)
 
 
+def preview_bank_statement(*, csv_text):
+    """Validate a CSV without writing statement rows to the database."""
+    reader = csv.DictReader(io.StringIO(csv_text.lstrip("\\ufeff")))
+    required = {"date", "amount"}
+    if not reader.fieldnames or not required.issubset({h.strip().lower() for h in reader.fieldnames}):
+        raise ValidationError("CSV must contain date and amount columns; description, reference and id are optional.")
+    normalized = {h.strip().lower(): h for h in reader.fieldnames}
+    rows, errors = [], []
+    for row_number, row in enumerate(reader, start=2):
+        if not any((value or "").strip() for value in row.values()):
+            continue
+        try:
+            tx_date = date.fromisoformat((row.get(normalized["date"]) or "").strip())
+            amount = _decimal(row.get(normalized["amount"]), "amount")
+            if amount == 0:
+                raise ValidationError("Amount cannot be zero.")
+            rows.append({
+                "date": tx_date.isoformat(), "amount": str(amount),
+                "description": (row.get(normalized.get("description"), "") or "").strip()[:255],
+                "reference": (row.get(normalized.get("reference"), "") or "").strip()[:120],
+                "external_id": (row.get(normalized.get("id"), "") or "").strip()[:160],
+            })
+        except (ValueError, ValidationError) as exc:
+            errors.append({"row": row_number, "error": str(exc)})
+    return {"total_rows": len(rows) + len(errors), "valid_rows": rows, "errors": errors}
+
+
 @transaction.atomic
 def import_bank_statement(bank_account, *, csv_text, filename, imported_by=None):
     """Import CSV rows with columns date, description, amount; optional reference/id."""
