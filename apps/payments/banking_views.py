@@ -12,7 +12,7 @@ from apps.accounting.models import Account, JournalLine
 from apps.core.tenancy import get_current_org_id
 from .models import BankAccount, BankReconciliation, BankTransaction
 from .banking import (
-    complete_reconciliation, create_bank_transfer, import_bank_statement,
+    complete_reconciliation, create_bank_transfer, import_bank_statement, preview_bank_statement,
     match_bank_transaction, record_opening_balance,
 )
 
@@ -164,8 +164,12 @@ class BankStatementImportView(APIView):
             return Response({"detail": "Permission denied."}, status=403)
         account = get_object_or_404(BankAccount.objects, pk=request.data.get("bank_account_id"))
         try:
+            csv_text = request.data.get("csv_text", "")
+            if str(request.data.get("preview", "")).lower() in ("1", "true", "yes"):
+                preview = preview_bank_statement(csv_text=csv_text)
+                return Response(preview)
             batch, errors = import_bank_statement(
-                account, csv_text=request.data.get("csv_text", ""),
+                account, csv_text=csv_text,
                 filename=request.data.get("filename", "statement.csv"),
                 imported_by=request.user,
             )
