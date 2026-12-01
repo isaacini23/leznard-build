@@ -64,6 +64,14 @@ def _can_write_site(site, user):
     )
 
 
+def _snapshot(report, fields):
+    result = {}
+    for field in fields:
+        value = getattr(report, field)
+        result[field] = value.isoformat() if hasattr(value, "isoformat") else value
+    return result
+
+
 class SiteSerializer(serializers.ModelSerializer):
     project = serializers.PrimaryKeyRelatedField(read_only=True)
     project_code = serializers.CharField(source="project.code", read_only=True)
@@ -328,7 +336,7 @@ class ApplyDiaryCorrectionView(_SiteDiaryAPIView):
         if correction.status != SiteDiaryCorrection.Status.PENDING:
             return Response({"error": {"message": "This correction has already been decided."}}, status=400)
         report = DailySiteReport.objects.select_for_update().get(pk=correction.report_id)
-        before = {field: getattr(report, field) for field in correction.proposed_changes}
+        before = _snapshot(report, correction.proposed_changes)
         for field, value in correction.proposed_changes.items():
             setattr(report, field, value)
         report._correction_in_progress = True
@@ -337,9 +345,7 @@ class ApplyDiaryCorrectionView(_SiteDiaryAPIView):
         except DjangoValidationError as exc:
             return _error(exc)
         correction.before_snapshot = before
-        correction.after_snapshot = {
-            field: getattr(report, field) for field in correction.proposed_changes
-        }
+        correction.after_snapshot = _snapshot(report, correction.proposed_changes)
         correction.status = SiteDiaryCorrection.Status.APPLIED
         correction.decided_by = request.user
         correction.decided_at = timezone.now()
