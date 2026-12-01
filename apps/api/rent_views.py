@@ -27,7 +27,8 @@ class RentScheduleSerializer(serializers.ModelSerializer):
         model = RentSchedule
         fields = (
             "id", "tenancy", "revenue_account", "next_invoice_date",
-            "billing_day", "due_days", "is_active", "created_at", "updated_at",
+            "billing_day", "due_days", "late_fee_percent", "late_fee_flat", "late_fee_grace_days",
+            "is_active", "created_at", "updated_at",
         )
         read_only_fields = ("id", "tenancy", "billing_day", "created_at", "updated_at")
 
@@ -170,6 +171,18 @@ class RentScheduleGenerateView(_RentAPIView):
             except DjangoValidationError as exc:
                 return self.model_error(exc)
         return Response(RentChargeSerializer(charge).data, status=status.HTTP_201_CREATED)
+
+
+class RentGenerateDueView(_RentAPIView):
+    """Create every rent invoice that is now due (catching up missed months)."""
+
+    def post(self, request):
+        result = services.generate_due_rent_invoices(
+            timezone.localdate(),
+            post=request.data.get("post") in (True, "true", "1", 1),
+            posted_by=request.user,
+        )
+        return Response(result)
 
 
 class RentChargePostView(_RentAPIView):

@@ -53,3 +53,27 @@ No accounting knowledge is needed to bill and collect rent.
 - `POST /api/v1/rent-schedules/{id}/generate/` with `{"post": true}` generates the invoice and posts it to the ledger.
 - `POST /api/v1/rent-charges/{charge_id}/post/` posts a draft rent invoice (needs `properties.lease.manage`).
 - `POST /api/v1/rent-charges/{charge_id}/pay/` (needs `properties.payment.record`) records a tenant's rent payment end to end: it posts the invoice if still a draft, creates the receipt, allocates it and posts it. The `account` field is required and must identify an active bank or cash account belonging to the selected company. This prevents receipts being posted to an unintended account. `amount` is optional (defaults to everything still owed; part payments are allowed and overpayments are refused), as are `payment_date` (defaults to today), `method`, and `reference`. Returns the updated rent charge.
+
+## Automatic monthly invoicing
+
+- Command (run daily, for example from cron): `python manage.py generate_rent_invoices [--post] [--date YYYY-MM-DD]` goes through every company, creates every rent invoice that has fallen due (catching up any missed periods, up to 24 per schedule) and, with `--post`, posts them. Running it again never duplicates a period. A schedule that cannot continue (for example the next period runs past the tenancy end) is reported and skipped; the rest carry on.
+- API: `POST /api/v1/rent-schedules/generate-due/` (`properties.lease.manage`, optional `{"post": true}`) does the same for the active company and returns `{generated, posted, skipped}`.
+
+## Renewals and rent changes
+
+`POST /api/v1/tenancies/{id}/renew/` (`properties.lease.manage`) with `{start_date, end_date?, rent_amount?, rent_frequency?, deposit_amount?, notes?}` renews an active tenancy on new terms, for example a rent increase. The old tenancy ends the day before `start_date` (reason "Renewed"), a new active tenancy begins for the same tenant and unit (which stays occupied, linked through `renewed_from`), and rent billing carries on from the next invoice date at the new rent. When a rent schedule exists, `start_date` must exactly match its next unbilled invoice date. Generate earlier periods first; mid-period renewals are refused because prorated transition periods are not supported.
+
+## Tenant deposits
+
+Security deposits are held as a liability (account 2300 "Tenant Deposits Held", created on first use) and every movement is posted to the ledger. Movements are never edited or deleted.
+
+- `GET /api/v1/tenancies/{id}/deposit/` (`properties.lease.view`): agreed, received, deducted, refunded and held amounts, with the movements. After a renewal the deposit carries over to the new tenancy.
+- `POST .../deposit/receive/` `{amount?, date?, account}`: money in (default amount: the agreed deposit not yet received). An explicit active bank or cash account is required; the service never guesses which account received the money. The received amount cannot exceed the agreed deposit.
+- `POST .../deposit/deduct/` `{amount, reason, date?, income_account?}`: keep part of the deposit for damages or arrears (ended tenancies only; recorded as other income).
+- `POST .../deposit/refund/` `{amount?, date?, account}`: pay back (default: everything still held; ended tenancies only). An explicit active bank or cash account is required.
+
+Movements need `properties.payment.record`. You cannot deduct or refund more than is held.
+
+## Final month on move-out
+
+Ending a tenancy (`POST /api/v1/tenancies/{id}/end/`) now also bills the rent up to the end date: any full periods not yet invoiced, then the last part-used period pro rata by days (for example 10 of 31 days of one month's rent). The invoices are created as drafts. Send `"bill_final_rent": false` to end the tenancy without billing.

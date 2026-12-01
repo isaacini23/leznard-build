@@ -17,6 +17,7 @@ from apps.contacts.models import Contact
 from apps.properties import services
 from apps.properties.models import (
     Building,
+    DepositTransaction,
     Property,
     PropertyDocument,
     PropertyManagement,
@@ -193,9 +194,9 @@ class TenancySerializer(serializers.ModelSerializer):
         model = Tenancy
         fields = [
             "id", "unit", "tenant", "tenant_name", "start_date", "end_date", "rent_amount",
-            "rent_frequency", "deposit_amount", "status", "end_reason", "notes",
+            "rent_frequency", "deposit_amount", "status", "end_reason", "notes", "renewed_from",
         ]
-        read_only_fields = ["id", "status", "end_reason"]
+        read_only_fields = ["id", "status", "end_reason", "renewed_from"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -582,7 +583,121 @@ class TenancyEndView(_TenancyAction):
         except ValueError:
             return Response({"error": {"details": {"end_date": ["Use a date like 2026-12-31."]}}}, status=400)
         reason = str(request.data.get("reason", ""))
-        tenancy, error = _guarded(lambda: services.end_tenancy(pk, end_date=end_date, reason=reason))
+        tenancy, error = _guarded(lambda: services.end_tenancy(
+            pk, end_date=end_date, reason=reason,
+            bill_final_rent=request.data.get("bill_final_rent") not in (False, "false", "0", 0),
+        ))
         if error:
             return error
         return Response(TenancySerializer(tenancy).data)
+
+
+class TenancyRenewView(_TenancyAction):
+    """Renew on new terms: {start_date, end_date?, rent_amount?, rent_frequency?, deposit_amount?}."""
+
+    def post(self, request, pk):
+        from decimal import Decimal, InvalidOperation
+
+        data = request.data
+        try:
+            start = date.fromisoformat(str(data.get("start_date", "")))
+            end = date.fromisoformat(str(data["end_date"])) if data.get("end_date") else None
+        except ValueError:
+            return Response({"error": {"details": {"dates": ["Use dates like 2027-01-01."]}}}, status=400)
+        try:
+            rent = Decimal(str(data["rent_amount"])) if data.get("rent_amount") not in (None, "") else None
+            deposit = Decimal(str(data["deposit_amount"])) if data.get("deposit_amount") not in (None, "") else None
+        except InvalidOperation:
+            return Response({"error": {"details": {"amount": ["Enter a valid amount."]}}}, status=400)
+        frequency = data.get("rent_frequency") or None
+        if frequency and frequency not in Tenancy.Frequency.values:
+            return Response({"error": {"details": {"rent_frequency": ["Not a valid frequency."]}}}, status=400)
+        new, error = _guarded(lambda: services.renew_tenancy(
+            pk, start_date=start, end_date=end, rent_amount=rent, rent_frequency=frequency,
+            deposit_amount=deposit, notes=str(data.get("notes") or ""),
+        ))
+        if error:
+            return error
+        return Response(TenancySerializer(new).data, status=status.HTTP_201_CREATED)
+
+
+# ---- deposits -------------------------------------------------------------------
+
+
+class DepositTransactionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = DepositTransaction
+        fields = ["id", "kind", "amount", "transaction_date", "reason"]
+
+
+def _deposit_payload(tenancy):
+    from decimal import Decimal
+
+    summary = services.deposit_summary(tenancy)
+    out = {
+        key: format(Decimal(value).quantize(Decimal("0.01")), "f")
+        for key, value in summary.items()
+        if key != "transactions"
+    }
+    out["transactions"] = DepositTransactionSerializer(summary["transactions"], many=True).data
+    return out
+
+
+class TenancyDepositView(_Base):
+    view_permission = "properties.lease.view"
+    manage_permission = "properties.lease.view"
+
+    def get(self, request, pk):
+        tenancy = Tenancy.objects.filter(pk=pk).first()
+        if tenancy is None:
+            return self.not_found()
+        return Response(_deposit_payload(tenancy))
+
+
+class _DepositAction(_Base):
+    view_permission = "properties.payment.record"
+    manage_permission = "properties.payment.record"
+
+    def parse_date(self, request):
+        raw = request.data.get("date")
+        if not raw:
+            return None
+        try:
+            return date.fromisoformat(str(raw))
+        except ValueError:
+            raise DjangoValidationError({"date": "Use a date like 2027-01-31."})
+
+    def post(self, request, pk):
+        tenancy = Tenancy.objects.filter(pk=pk).first()
+        if tenancy is None:
+            return self.not_found()
+        _, error = _guarded(lambda: self.run(request, pk))
+        if error:
+            return error
+        tenancy.refresh_from_db()
+        return Response(_deposit_payload(tenancy), status=status.HTTP_201_CREATED)
+
+
+class DepositReceiveView(_DepositAction):
+    def run(self, request, pk):
+        return services.receive_deposit(
+            pk, amount=request.data.get("amount"), date=self.parse_date(request),
+            account_id=request.data.get("account") or None, posted_by=request.user,
+        )
+
+
+class DepositDeductView(_DepositAction):
+    def run(self, request, pk):
+        return services.deduct_from_deposit(
+            pk, amount=request.data.get("amount"), reason=str(request.data.get("reason") or ""),
+            date=self.parse_date(request), income_account_id=request.data.get("income_account") or None,
+            posted_by=request.user,
+        )
+
+
+class DepositRefundView(_DepositAction):
+    def run(self, request, pk):
+        return services.refund_deposit(
+            pk, amount=request.data.get("amount"), date=self.parse_date(request),
+            account_id=request.data.get("account") or None, posted_by=request.user,
+        )

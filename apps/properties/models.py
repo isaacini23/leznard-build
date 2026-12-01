@@ -370,6 +370,9 @@ class Tenancy(TenantModel):
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT)
     end_reason = models.CharField(max_length=300, blank=True)
     notes = models.TextField(blank=True)
+    renewed_from = models.OneToOneField(
+        "self", on_delete=models.PROTECT, null=True, blank=True, related_name="renewal"
+    )
 
     class Meta:
         verbose_name_plural = "tenancies"
@@ -387,6 +390,10 @@ class Tenancy(TenantModel):
 
     def clean(self):
         super().clean()
+        if self.rent_amount is not None and not self.rent_amount.is_finite():
+            raise ValidationError({"rent_amount": "Enter a finite amount."})
+        if self.deposit_amount is not None and not self.deposit_amount.is_finite():
+            raise ValidationError({"deposit_amount": "Enter a finite amount."})
         if self.rent_amount is not None and self.rent_amount < 0:
             raise ValidationError({"rent_amount": "Rent cannot be negative."})
         if self.deposit_amount is not None and self.deposit_amount < 0:
@@ -416,6 +423,9 @@ class RentSchedule(TenantModel):
     billing_day = models.PositiveSmallIntegerField(null=True, blank=True)
     due_days = models.PositiveSmallIntegerField(default=0)
     is_active = models.BooleanField(default=True)
+    late_fee_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0"))
+    late_fee_flat = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    late_fee_grace_days = models.PositiveSmallIntegerField(default=0)
 
     class Meta:
         ordering = ["next_invoice_date"]
@@ -463,6 +473,9 @@ class RentCharge(TenantModel):
     period_start = models.DateField()
     period_end = models.DateField()
     generated_at = models.DateTimeField(auto_now_add=True)
+    late_fee_invoice = models.OneToOneField(
+        "sales.SalesInvoice", on_delete=models.PROTECT, null=True, blank=True, related_name="late_fee_charge"
+    )
 
     class Meta:
         ordering = ["-period_start", "-created_at"]
@@ -497,3 +510,201 @@ class RentCharge(TenantModel):
     def __str__(self):
         return f"Rent {self.period_start} to {self.period_end}: {self.tenancy}"
 
+
+
+class MaintenanceRequest(TenantModel):
+    """A repair or upkeep job for a property or one unit. Kept forever; cancelled, never deleted."""
+
+    class Category(models.TextChoices):
+        PLUMBING = "plumbing", "Plumbing"
+        ELECTRICAL = "electrical", "Electrical"
+        STRUCTURAL = "structural", "Structural"
+        PAINTING = "painting", "Painting"
+        APPLIANCES = "appliances", "Appliances"
+        SECURITY = "security", "Security"
+        CLEANING = "cleaning", "Cleaning and grounds"
+        OTHER = "other", "Other"
+
+    class Priority(models.TextChoices):
+        LOW = "low", "Low"
+        NORMAL = "normal", "Normal"
+        HIGH = "high", "High"
+        URGENT = "urgent", "Urgent"
+
+    class Status(models.TextChoices):
+        OPEN = "open", "Open"
+        IN_PROGRESS = "in_progress", "In progress"
+        COMPLETED = "completed", "Completed"
+        CANCELLED = "cancelled", "Cancelled"
+
+    property = models.ForeignKey(Property, on_delete=models.PROTECT, related_name="maintenance_requests")
+    unit = models.ForeignKey(
+        Unit, on_delete=models.PROTECT, null=True, blank=True, related_name="maintenance_requests"
+    )
+    reported_by = models.ForeignKey(
+        Contact, on_delete=models.PROTECT, null=True, blank=True, related_name="reported_maintenance"
+    )
+    assigned_to = models.ForeignKey(
+        Contact, on_delete=models.PROTECT, null=True, blank=True, related_name="assigned_maintenance"
+    )
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    category = models.CharField(max_length=20, choices=Category.choices, default=Category.OTHER)
+    priority = models.CharField(max_length=10, choices=Priority.choices, default=Priority.NORMAL)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.OPEN)
+    reported_date = models.DateField()
+    scheduled_date = models.DateField(null=True, blank=True)
+    completed_date = models.DateField(null=True, blank=True)
+    estimated_cost = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    actual_cost = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    resolution_notes = models.TextField(blank=True)
+    purchase_bill = models.OneToOneField(
+        "sales.PurchaseBill", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="maintenance_request",
+    )
+
+    class Meta:
+        ordering = ["-reported_date", "-created_at"]
+        constraints = [
+            models.CheckConstraint(condition=Q(estimated_cost__gte=0), name="maintenance_estimate_not_negative"),
+        ]
+        indexes = [models.Index(fields=["organization", "status"], name="maint_org_status_idx")]
+
+    def __str__(self):
+        return self.title
+
+    def clean(self):
+        super().clean()
+        if self.property_id:
+            _same_company(self, "property", self.property)
+        if self.unit_id:
+            _same_company(self, "unit", self.unit)
+            if self.property_id and self.unit.property_id != self.property_id:
+                raise ValidationError({"unit": "This unit is not part of the selected property."})
+        for field, roles, label in (
+            ("reported_by", None, None),
+            ("assigned_to", (ContactRole.Role.CONTRACTOR, ContactRole.Role.SUBCONTRACTOR, ContactRole.Role.SUPPLIER),
+             "a contractor, subcontractor or supplier"),
+        ):
+            contact = getattr(self, field)
+            if contact is None:
+                continue
+            _same_company(self, field, contact)
+            if roles and not ContactRole.unscoped.filter(
+                organization_id=self.organization_id, contact=contact, role__in=roles
+            ).exists():
+                raise ValidationError({field: f"This contact must be {label}."})
+        if self.estimated_cost is not None and self.estimated_cost < 0:
+            raise ValidationError({"estimated_cost": "Cost cannot be negative."})
+        if self.actual_cost is not None and self.actual_cost < 0:
+            raise ValidationError({"actual_cost": "Cost cannot be negative."})
+        if self.completed_date and self.reported_date and self.completed_date < self.reported_date:
+            raise ValidationError({"completed_date": "Completion cannot be before the report date."})
+
+    def save(self, *args, **kwargs):
+        if self.organization_id is None:
+            self.organization_id = get_current_org_id()
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+
+class DepositTransaction(TenantModel):
+    """Money held for a tenant as a security deposit: received, deducted (kept for damages or
+    arrears) or refunded. Each movement is posted to the ledger and never edited or deleted."""
+
+    class Kind(models.TextChoices):
+        RECEIVED = "received", "Received"
+        DEDUCTION = "deduction", "Deducted"
+        REFUND = "refund", "Refunded"
+
+    tenancy = models.ForeignKey(Tenancy, on_delete=models.PROTECT, related_name="deposit_transactions")
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    transaction_date = models.DateField()
+    account = models.ForeignKey(
+        "accounting.Account", on_delete=models.PROTECT, related_name="+",
+        help_text="Bank or cash account for receipts and refunds; income account for deductions.",
+    )
+    reason = models.CharField(max_length=300, blank=True)
+    journal_entry = models.OneToOneField(
+        "accounting.JournalEntry", on_delete=models.PROTECT, related_name="deposit_transaction"
+    )
+    created_by = models.ForeignKey(
+        "accounts.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["transaction_date", "created_at"]
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name="deposit_amount_positive"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.pk and not self._state.adding:
+            raise ValidationError("Deposit movements cannot be changed.")
+        if self.organization_id is None:
+            self.organization_id = get_current_org_id()
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Deposit movements cannot be deleted.")
+
+
+class OwnerPayout(TenantModel):
+    """Money actually paid to a property owner out of a period's owner statement."""
+
+    property = models.ForeignKey(Property, on_delete=models.PROTECT, related_name="owner_payouts")
+    owner = models.ForeignKey(Contact, on_delete=models.PROTECT, related_name="payouts_received")
+    period_start = models.DateField()
+    period_end = models.DateField()
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    payout_date = models.DateField()
+    account = models.ForeignKey("accounting.Account", on_delete=models.PROTECT, related_name="+")
+    reference = models.CharField(max_length=100, blank=True)
+    journal_entry = models.OneToOneField(
+        "accounting.JournalEntry", on_delete=models.PROTECT, related_name="owner_payout"
+    )
+    created_by = models.ForeignKey(
+        "accounts.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["-payout_date", "-created_at"]
+        constraints = [models.CheckConstraint(condition=Q(amount__gt=0), name="owner_payout_positive")]
+
+    def save(self, *args, **kwargs):
+        if self.pk and not self._state.adding:
+            raise ValidationError("Payouts cannot be changed.")
+        if self.organization_id is None:
+            self.organization_id = get_current_org_id()
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Payouts cannot be deleted.")
+
+
+class PortalInvitation(TenantModel):
+    """A one-time code a landlord gives a tenant so the tenant can open their own portal."""
+
+    contact = models.ForeignKey(Contact, on_delete=models.PROTECT, related_name="portal_invitations")
+    token_hash = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField()
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        "accounts.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+
+
+class TenantPortalAccess(models.Model):
+    """Lets one user see one tenant's own records in one company. Not company-scoped data:
+    it is always looked up by the signed-in user, never by company."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey("accounts.User", on_delete=models.CASCADE, related_name="portal_accesses")
+    organization = models.ForeignKey("organizations.Organization", on_delete=models.CASCADE, related_name="+")
+    contact = models.OneToOneField(Contact, on_delete=models.CASCADE, related_name="portal_access")
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
