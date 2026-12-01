@@ -12,12 +12,14 @@ from rest_framework.views import APIView
 from apps.access.drf import require
 from apps.construction import reports, services
 from apps.construction.models import (
+    BillItem,
     BudgetLine,
     Project,
     ProjectCost,
     ProjectInvoice,
     Subcontract,
     SubcontractClaim,
+    Valuation,
     Variation,
 )
 from apps.contacts.models import Contact
@@ -77,7 +79,7 @@ class ProjectSerializer(serializers.ModelSerializer):
     class Meta:
         model = Project
         fields = ["id", "code", "name", "client", "client_name", "status", "start_date", "end_date",
-                  "site_address", "contract_value", "notes"]
+                  "site_address", "contract_value", "client_retention_percent", "notes"]
         read_only_fields = ["id"]
 
     def __init__(self, *args, **kwargs):
@@ -269,7 +271,8 @@ class ProjectInvoicesView(_Base):
         return Response([{
             "id": str(r.pk), "invoice": str(r.invoice_id), "number": r.invoice.number,
             "status": r.invoice.status, "amount": str(r.invoice.subtotal), "total": str(r.invoice.total),
-            "description": r.description,
+            "description": r.description, "retention_amount": str(r.retention_amount),
+            "retention_released": str(r.retention_released), "retention_held": str(r.retention_held),
         } for r in rows])
 
     def post(self, request, pk):
@@ -281,11 +284,12 @@ class ProjectInvoicesView(_Base):
             project, amount=data.get("amount"), description=str(data.get("description") or ""),
             invoice_date=_date(data.get("invoice_date"), "invoice_date"),
             due_days=int(data.get("due_days") or 14), revenue_account_id=data.get("revenue_account") or None,
-            post=_truthy(data.get("post")), posted_by=request.user))
+            post=_truthy(data.get("post")), posted_by=request.user,
+            retention_percent=data.get("retention_percent")))
         if error:
             return error
         return Response({"id": str(link.pk), "invoice": str(link.invoice_id), "number": link.invoice.number,
-                         "status": link.invoice.status}, status=201)
+                         "status": link.invoice.status, "retention_amount": str(link.retention_amount)}, status=201)
 
 
 # ---- subcontracts and claims ---------------------------------------------------------------------------
@@ -370,3 +374,124 @@ class ClaimReleaseRetentionView(_ClaimAction):
         d = request.data
         return services.release_retention(pk, account_id=d.get("account") or None, amount=d.get("amount"),
                                           payment_date=_date(d.get("payment_date"), "payment_date"), posted_by=request.user)
+
+
+# ---- client receipts and retention ---------------------------------------------------------------------
+
+
+class _InvoiceAction(_Base):
+    money = True
+    action = None
+
+    def post(self, request, pk):
+        if not ProjectInvoice.objects.filter(pk=pk).exists():
+            return Response(status=404)
+        d = request.data
+        link, error = _guard(lambda: getattr(services, self.action)(
+            pk, account_id=d.get("account") or None, amount=d.get("amount"),
+            payment_date=_date(d.get("payment_date"), "payment_date"), posted_by=request.user))
+        if error:
+            return error
+        return Response({"id": str(link.pk), "number": link.invoice.number, "status": link.invoice.status,
+                         "total": str(link.invoice.total), "retention_amount": str(link.retention_amount),
+                         "retention_released": str(link.retention_released),
+                         "retention_held": str(link.retention_held)})
+
+
+class ProjectInvoiceReceiveView(_InvoiceAction):
+    action = "receive_progress_payment"
+
+
+class ProjectInvoiceReleaseRetentionView(_InvoiceAction):
+    action = "release_client_retention"
+
+
+# ---- bill of quantities and valuations --------------------------------------------------------------------
+
+
+class BillItemSerializer(serializers.ModelSerializer):
+    amount = serializers.DecimalField(max_digits=16, decimal_places=2, read_only=True)
+    value_done = serializers.DecimalField(max_digits=16, decimal_places=2, read_only=True)
+
+    class Meta:
+        model = BillItem
+        fields = ["id", "section", "item_no", "description", "unit", "quantity", "rate",
+                  "quantity_done", "amount", "value_done"]
+
+
+class BillOfQuantitiesView(_Base):
+    def get(self, request, pk):
+        project = Project.objects.filter(pk=pk).first()
+        if project is None:
+            return Response(status=404)
+        items = BillItem.objects.filter(project=project).order_by("section", "item_no")
+        return Response({"summary": reports.project_summary(project)["bill_of_quantities"],
+                         "items": BillItemSerializer(items, many=True).data})
+
+    def post(self, request, pk):
+        project = Project.objects.filter(pk=pk).first()
+        if project is None:
+            return Response(status=404)
+        data = request.data
+        many = isinstance(data, list) or isinstance(data, dict) and isinstance(data.get("items"), list)
+        rows = (data if isinstance(data, list) else data.get("items")) if many else [dict(data)]
+        created, error = _guard(lambda: services.add_bill_items(project, rows))
+        return error or Response(BillItemSerializer(created, many=True).data, status=201)
+
+
+class BillItemDetailView(_Base):
+    def patch(self, request, pk):
+        if not BillItem.objects.filter(pk=pk).exists():
+            return Response(status=404)
+        item, error = _guard(lambda: services.update_bill_item(pk, dict(request.data)))
+        return error or Response(BillItemSerializer(item).data)
+
+    def delete(self, request, pk):
+        item = BillItem.objects.filter(pk=pk).first()
+        if item is None:
+            return Response(status=404)
+        if item.quantity_done > 0:
+            return _error(DjangoValidationError("Work has been valued on this item, so it cannot be removed."))
+        item.delete()
+        return Response(status=204)
+
+
+def _valuation_data(v):
+    return {"id": str(v.pk), "number": v.number, "valuation_date": v.valuation_date.isoformat(),
+            "work_done_to_date": str(v.work_done_to_date), "previously_billed": str(v.previously_billed),
+            "amount": str(v.amount), "measurements": v.measurements,
+            "project_invoice": str(v.project_invoice_id), "invoice_number": v.project_invoice.invoice.number,
+            "retention_amount": str(v.project_invoice.retention_amount)}
+
+
+class ValuationsView(_Base):
+    money = True
+
+    def get(self, request, pk):
+        project = Project.objects.filter(pk=pk).first()
+        if project is None:
+            return Response(status=404)
+        rows = Valuation.objects.filter(project=project).select_related("project_invoice__invoice").order_by("number")
+        return Response([_valuation_data(v) for v in rows])
+
+    def post(self, request, pk):
+        project = Project.objects.filter(pk=pk).first()
+        if project is None:
+            return Response(status=404)
+        d = request.data
+        raw = d.get("measurements")
+        if isinstance(raw, list):  # [{"item": id, "quantity_done_to_date": n}]
+            try:
+                raw = {str(m["item"]): m["quantity_done_to_date"] for m in raw}
+            except (KeyError, TypeError):
+                raise ValidationError({"measurements": "Each entry needs item and quantity_done_to_date."})
+        if not isinstance(raw, dict):
+            raise ValidationError({"measurements": "Give the quantity done to date for each item."})
+        v, error = _guard(lambda: services.create_valuation(
+            project, measurements=raw, valuation_date=_date(d.get("valuation_date"), "valuation_date"),
+            description=str(d.get("description") or ""), due_days=int(d.get("due_days") or 14),
+            post=_truthy(d.get("post")), posted_by=request.user, retention_percent=d.get("retention_percent")))
+        if error:
+            return error
+        v = Valuation.objects.select_related("project_invoice__invoice").get(pk=v.pk)
+        return Response(_valuation_data(v), status=201)

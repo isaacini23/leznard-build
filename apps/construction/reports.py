@@ -6,8 +6,8 @@ from django.db.models import Sum
 from apps.payments.models import Payment, PaymentAllocation
 from apps.sales.models import PurchaseBill, SalesInvoice
 
-from .models import BudgetLine, Project, ProjectCost, ProjectInvoice, Subcontract, SubcontractClaim, Variation
-from .services import effective_contract_value, invoiced_to_date
+from .models import BillItem, BudgetLine, Project, ProjectCost, ProjectInvoice, Subcontract, SubcontractClaim, Variation
+from .services import _received_on, effective_contract_value, invoiced_to_date
 
 ZERO = Decimal("0")
 CENT = Decimal("0.01")
@@ -51,6 +51,7 @@ def project_summary(project: Project):
     invoiced = invoiced_to_date(project)
     links = list(ProjectInvoice.objects.filter(project=project).select_related("invoice"))
     billed_total = sum((l.invoice.total * l.invoice.exchange_rate for l in links if l.invoice.status == "posted"), ZERO)
+    client_retention_held = sum((l.retention_held for l in links if l.invoice.status == "posted"), ZERO)
     received = ZERO
     for alloc in PaymentAllocation.objects.filter(
         sales_invoice__project_invoice__project=project, payment__status=Payment.Status.POSTED
@@ -74,7 +75,8 @@ def project_summary(project: Project):
             "billed_to_date": _m(invoiced),
             "left_to_bill": _m(effective - invoiced),
             "received_from_client": _m(received),
-            "client_owes": _m(max(billed_total - received, ZERO)),
+            "client_owes": _m(max(billed_total - client_retention_held - received, ZERO)),
+            "retention_held_by_client": _m(client_retention_held),
         },
         "costs": {
             "budget_total": _m(budget_total),
@@ -89,6 +91,18 @@ def project_summary(project: Project):
             "expected_margin": _m(effective - max(budget_total, cost_to_date)),
             "expected_margin_percent": _m((effective - max(budget_total, cost_to_date)) * 100 / effective) if effective else "0.00",
         },
+        "bill_of_quantities": _boq(project),
         "budget_lines": lines,
         "lines_over_budget": sum(1 for l in lines if l["over_budget"]),
+    }
+
+
+def _boq(project):
+    items = list(BillItem.objects.filter(project=project))
+    total = sum((i.amount for i in items), ZERO)
+    done = sum((i.value_done for i in items), ZERO)
+    return {
+        "items": len(items), "total": _m(total), "work_done_to_date": _m(done),
+        "percent_complete": _m(done * 100 / total) if total else "0.00",
+        "difference_from_contract": _m(total - project.contract_value),
     }
