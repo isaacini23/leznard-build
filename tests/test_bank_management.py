@@ -83,6 +83,39 @@ class BankManagementTests(TestCase):
             tx = BankTransaction.objects.get(statement_import=batch)
             self.assertEqual(tx.amount, Decimal("500"))
 
+    def test_completed_reconciliation_periods_cannot_overlap(self):
+        with organization_context(self.org.pk):
+            BankReconciliation.objects.create(
+                bank_account=self.bank,
+                start_date=date(2026, 1, 1),
+                end_date=date(2026, 1, 31),
+                statement_closing_balance=Decimal("0"),
+                status=BankReconciliation.Status.COMPLETED,
+            )
+            overlapping = BankReconciliation.objects.create(
+                bank_account=self.bank,
+                start_date=date(2026, 1, 15),
+                end_date=date(2026, 2, 15),
+                statement_closing_balance=Decimal("0"),
+            )
+            with self.assertRaises(ValidationError):
+                complete_reconciliation(overlapping)
+
+    def test_duplicate_statement_external_ids_are_rejected(self):
+        with organization_context(self.org.pk):
+            csv_text = (
+                "date,description,amount,id\\n"
+                "2026-01-03,First deposit,100,EXT-DUP\\n"
+                "2026-01-04,Repeated deposit,200,EXT-DUP\\n"
+            )
+            batch, errors = import_bank_statement(
+                self.bank, csv_text=csv_text, filename="duplicates.csv"
+            )
+            self.assertEqual(batch.imported_rows, 1)
+            self.assertEqual(batch.rejected_rows, 1)
+            self.assertEqual(len(errors), 1)
+            self.assertEqual(BankTransaction.objects.filter(statement_import=batch).count(), 1)
+
     def test_matching_and_reconciliation_require_exact_bank_movement(self):
         with organization_context(self.org.pk):
             journal = create_journal_entry(
