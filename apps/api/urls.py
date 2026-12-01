@@ -3,7 +3,6 @@ from django.urls import include, path
 from . import (
     accounting_views,
     construction_views,
-    banking_views,
     maintenance_views,
     owner_reports,
     property_reports,
@@ -12,6 +11,7 @@ from . import (
     tenant_space_views,
     views,
 )
+from apps.payments import banking_views
 
 urlpatterns = [
     path("me/", views.MeView.as_view()),
