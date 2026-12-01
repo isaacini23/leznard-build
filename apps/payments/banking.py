@@ -133,7 +133,9 @@ def preview_bank_statement(*, csv_text):
 def import_bank_statement(bank_account, *, csv_text, filename, imported_by=None):
     """Import CSV rows with columns date, description, amount; optional reference/id."""
     with organization_context(bank_account.organization_id):
-        account = BankAccount.unscoped.select_for_update().get(pk=bank_account.pk)
+        account = BankAccount.unscoped.select_for_update().select_related("organization").get(pk=bank_account.pk)
+        if account.currency != account.organization.base_currency.upper():
+            raise ValidationError("Foreign-currency statement imports require a supported exchange-rate workflow.")
         reader = csv.DictReader(io.StringIO(csv_text.lstrip("\ufeff")))
         required = {"date", "amount"}
         if not reader.fieldnames or not required.issubset({h.strip().lower() for h in reader.fieldnames}):
@@ -184,6 +186,8 @@ def match_bank_transaction(transaction_record, journal_line):
         line = JournalLine.unscoped.select_for_update().select_related("entry", "account").get(pk=journal_line.pk)
         if tx.organization_id != line.organization_id or line.account_id != tx.bank_account.ledger_account_id:
             raise ValidationError("Ledger line must belong to this company and the selected bank ledger account.")
+        if tx.bank_account.currency != tx.bank_account.organization.base_currency.upper():
+            raise ValidationError("Foreign-currency matching requires a supported exchange-rate workflow.")
         if line.entry.status != JournalEntry.Status.POSTED:
             raise ValidationError("Only currently posted ledger entries can be matched; reversed entries must not be reconciled.")
         if line.entry.entry_date != tx.transaction_date:
