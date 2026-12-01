@@ -204,7 +204,7 @@ DEFAULT_ROLES = [
             "inventory.category.view", "inventory.item.view",
             "inventory.unit.view", "inventory.unit_conversion.view",
             "inventory.store.view", "inventory.store_location.view",
-            "inventory.store_access.view",
+            "inventory.store_access.view", "inventory.stock.view",
         ],
     ),
 ]
