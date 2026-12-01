@@ -24,7 +24,7 @@ Permissions: `construction.project.view` to read, `construction.project.manage` 
 ## Report
 `GET /projects/{id}/summary/`: contract (original, approved variations, current value, billed, left to bill, received, client owes), costs (budget, actual and pending costs, remaining, active subcontract value, claims to date, remaining subcontract commitment and retention held), profit (to date and expected margin) and every budget line with actual, pending, remaining, percent used, over-budget and over-committed flags.
 
-Not included yet: site diaries, daily labour records and equipment logs.
+Not included yet: daily labour records and equipment allocation/logs.
 
 ## Manager posting
 Managers can now post sales invoices, purchase bills and payments (`sales.invoice.post`, `purchases.bill.post`, `payments.payment.post`), so a business with no accountant is never blocked by drafts. Accountants keep these and remain optional.
