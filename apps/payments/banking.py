@@ -61,7 +61,7 @@ def record_opening_balance(bank_account, *, amount, effective_date, offset_accou
                 {"account": offset_account, "debit": 0, "credit": amount},
             ],
         )
-        post_journal_entry(entry, posted_by=posted_by)
+        entry = post_journal_entry(entry, posted_by=posted_by)
         return entry
 
 
