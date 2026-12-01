@@ -38,6 +38,10 @@ class StockMovement(TenantModel):
             models.UniqueConstraint(fields=["organization", "idempotency_key"], name="inv_movement_idempotency_uniq"),
         ]
 
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
     def clean(self):
         super().clean()
         if self.status == self.Status.POSTED and (not self.posted_at or not self.posted_by_id):
@@ -83,13 +87,17 @@ class StockMovementLine(TenantModel):
         if self.movement_id:
             kind = self.movement.movement_type
             valid = {
-                StockMovement.MovementType.RECEIPT: self.to_store_id and not self.from_store_id,
-                StockMovement.MovementType.ISSUE: self.from_store_id and not self.to_store_id,
-                StockMovement.MovementType.TRANSFER: self.from_store_id and self.to_store_id and self.from_store_id != self.to_store_id,
-                StockMovement.MovementType.ADJUSTMENT: bool(self.adjustment_direction) and bool(self.from_store_id or self.to_store_id),
+                StockMovement.MovementType.RECEIPT: bool(self.to_store_id and not self.from_store_id),
+                StockMovement.MovementType.ISSUE: bool(self.from_store_id and not self.to_store_id),
+                StockMovement.MovementType.TRANSFER: bool(self.from_store_id and self.to_store_id and self.from_store_id != self.to_store_id),
+                StockMovement.MovementType.ADJUSTMENT: bool(self.adjustment_direction) and bool((self.from_store_id and not self.to_store_id) or (self.to_store_id and not self.from_store_id)),
             }.get(kind, False)
             if not valid:
                 raise ValidationError("Stores and direction do not match the movement type.")
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
 
 
 class StockLedgerEntry(TenantModel):
