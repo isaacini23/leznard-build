@@ -58,3 +58,29 @@ the client pays the net, and the retention stays as the unpaid balance until rel
 - `billed_to_date` and profit-to-date use posted project invoices only. Draft progress invoices are shown as `draft_billing`; they reserve contract capacity and are included in `billing_committed_to_date`, so users cannot create overlapping draft invoices that exceed the contract.
 - `cost_to_date` includes each linked posted purchase bill once. Draft linked bills are reported in `pending_costs` (and per-budget-line `pending`) and reduce available budget, but are not actual expenses.
 - `subcontracts_committed` is the full value of active subcontract agreements. `subcontracts_claimed` is the value of non-cancelled claims against them; `subcontracts_remaining_commitment` is the unclaimed balance. Certified claims already create a linked purchase bill, so their posted amount is included in actual costs and must not be added to actual costs a second time.
+
+
+## Project sites
+
+A project may contain multiple physical sites. Site codes are unique within a project.
+
+- `GET/POST /api/v1/projects/{project_id}/sites/`: list or create a site. Create payload: `{site_code, name, address?, location_description?, site_type? (building, road, bridge, drainage, infrastructure, other), site_manager?, start_date?, expected_completion_date?, status?}`.
+- `GET/PATCH /api/v1/project-sites/{site_id}/`: retrieve or update a site. The project relationship is fixed after creation.
+- Site managers must be active members of the same organisation. Site start and expected completion dates are validated.
+- Site managers see only sites assigned to them. Managers can manage all sites; accountants and auditors receive read-only visibility. The project itself remains the existing `Project` record.
+
+Permissions: `construction.site.view` reads sites, `construction.site.view_all` grants organisation-wide read visibility, and `construction.site.manage` creates and edits sites. Manager has full site permissions. Accountant and Auditor have read-only organisation-wide access. Site Manager has assigned-site read access only and receives no accounting permissions.
+
+## Daily site reports and diary entries
+
+- `GET/POST /api/v1/project-sites/{site_id}/daily-reports/`: list or prepare a daily report. One report per site and date is enforced by a database unique constraint.
+- `GET/PATCH /api/v1/daily-reports/{report_id}/`: retrieve or edit a draft report. Payload fields include `report_date`, `weather`, `working_conditions`, `workers_on_site`, `work_activities`, `work_progress`, `quantities_completed`, `materials_received`, `materials_used`, `equipment_present`, `delays_and_reasons`, `site_instructions`, `safety_observations`, `safety_incidents` and `general_remarks`. Materials and equipment fields are descriptive records only; they do not create inventory transactions, stock balances or equipment allocations.
+- `POST /api/v1/daily-reports/{report_id}/submit/`: submit a draft. The API records `submitted_by` and `submitted_at`.
+- `POST /api/v1/daily-reports/{report_id}/approve/`: approve a submitted report. The API records `approved_by` and `approved_at`.
+- `GET/POST /api/v1/daily-reports/{report_id}/entries/`: list or add structured entries while the report is a draft. Entry types: `work_performed`, `delay`, `instruction`, `safety_observation`, `visitor_inspection`, `other`. Each entry supports description, optional time, responsible organisation member and notes.
+- Submitted and approved reports, including their entries, cannot be silently edited. A correction is requested through `POST /api/v1/daily-reports/{report_id}/corrections/` with `{reason, proposed_changes}`. Only report content fields can be corrected.
+- `GET /api/v1/daily-reports/{report_id}/corrections/` lists the correction history. `POST /api/v1/diary-corrections/{correction_id}/apply/` applies a pending correction and stores before/after snapshots, requester, decision maker and timestamps. `POST /api/v1/diary-corrections/{correction_id}/reject/` records a rejection.
+
+Permissions: `construction.diary.view` reads diaries; `construction.diary.view_all` grants organisation-wide read visibility; `construction.diary.prepare` creates and edits draft reports and entries; `construction.diary.submit` submits; `construction.diary.approve` approves; and `construction.diary.correct` requests/applies/rejects audited corrections. Manager has all permissions. Accountant and Auditor have read-only access. Site Manager can prepare and submit reports only for assigned sites and cannot approve or correct reports. All endpoints require authentication and enforce tenant and assigned-site scoping.
+
+Safety notes and incidents are recorded as diary observations only. This batch does not add a separate safety incident workflow, workforce/payroll module, equipment allocation, scheduling, stock movements, or accounting integrations.
