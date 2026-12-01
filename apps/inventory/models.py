@@ -296,4 +296,7 @@ class StoreUserAccess(InventoryTenantModel):
 
 
 # Import operational models so Django discovers them with the inventory app.
-from .stock_models import StockLedgerEntry, StockMovement, StockMovementLine, StockReservation  # noqa: E402,F401
+from .stock_models import (  # noqa: E402,F401
+    StockCount, StockCountLine, StockLedgerEntry, StockMovement,
+    StockMovementLine, StockReservation,
+)
