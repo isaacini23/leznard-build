@@ -17,9 +17,11 @@ from .stock_serializers import (
     StockMovementCreateSerializer, StockMovementReadSerializer,
     StockReservationCreateSerializer, StockReservationReadSerializer,
 )
+from .stock_count_serializers import StockCountCreateSerializer, StockCountReadSerializer
 from .stock_services import (
-    available_quantity, change_reservation_status, create_stock_movement,
-    post_stock_movement, reserve_stock, stock_balance,
+    available_quantity, change_reservation_status, create_stock_count,
+    create_stock_movement, post_stock_count, post_stock_movement,
+    reserve_stock, stock_balance,
 )
 
 
@@ -199,4 +201,47 @@ class StockReservationReleaseView(APIView):
             updated = change_reservation_status(reservation, status=StockReservation.Status.RELEASED)
             return Response(StockReservationReadSerializer(updated).data)
         except DjangoValidationError as exc:
+            return _failure(exc)
+
+
+
+class StockCountListCreateView(APIView):
+    permission_classes = [IsAuthenticated, InventoryPermission]
+    permission_map = {"GET": "inventory.stock.view", "POST": "inventory.stock.movement.manage"}
+
+    def get(self, request):
+        rows = StockCount.objects.select_related("store").prefetch_related("lines", "lines__item")
+        return Response(StockCountReadSerializer(rows, many=True).data)
+
+    def post(self, request):
+        serializer = StockCountCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        store = Store.objects.filter(pk=data["store"], is_active=True).first()
+        if store is None or not _can_store(request.user, store):
+            return Response(status=404)
+        try:
+            org = Organization.objects.get(pk=get_current_org_id())
+            count = create_stock_count(
+                org, store=store, count_date=data["count_date"],
+                reference=data["reference"], created_by=request.user,
+                lines=data["lines"],
+            )
+            return Response(StockCountReadSerializer(count).data, status=201)
+        except (DjangoValidationError, IntegrityError) as exc:
+            return _failure(exc)
+
+
+class StockCountPostView(APIView):
+    permission_classes = [IsAuthenticated, InventoryPermission]
+    permission_map = {"POST": "inventory.stock.movement.manage"}
+
+    def post(self, request, pk):
+        count = StockCount.objects.select_related("store").filter(pk=pk).first()
+        if count is None or not _can_store(request.user, count.store):
+            return Response(status=404)
+        try:
+            posted = post_stock_count(count, posted_by=request.user)
+            return Response(StockCountReadSerializer(posted).data)
+        except (DjangoValidationError, IntegrityError) as exc:
             return _failure(exc)
