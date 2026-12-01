@@ -201,4 +201,5 @@ def test_idempotency_key_returns_existing_movement(org_a, user_a):
         lines=[{"item": item, "quantity": "999", "to_store": store_a}],
     )
     assert repeated.pk == first.pk
-    assert repeated.lines.count() == 1
+    with organization_context(org_a.id):
+        assert repeated.lines.count() == 1
