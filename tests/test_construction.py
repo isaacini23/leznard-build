@@ -97,6 +97,7 @@ def test_costs_link_to_budget_lines_and_drafts_do_not_count():
     assert call(c, "post", f"/api/v1/purchase-bills/{bill.pk}/post/", org).status_code == 200
     s = summary(c, org, p["id"])
     assert s["costs"]["cost_to_date"] == "120000.00" and s["lines_over_budget"] == 1
+    assert s["budget_lines"][0]["over_committed_budget"] is True
     assert s["budget_lines"][0]["actual"] == "120000.00" and s["budget_lines"][0]["percent_used"] == "120.00"
     assert s["profit"]["profit_to_date"] == "-120000.00"
     other = project(c, org, code="P-002")  # a bill can't be charged to a second project, nor a line of another
@@ -127,6 +128,9 @@ def test_subcontract_claim_with_retention_end_to_end():
     assert call(c, "post", f"/api/v1/claims/{cid}/certify/", org, {}).status_code == 400
     s = summary(c, org, p["id"])
     assert s["costs"]["cost_to_date"] == "400000.00" and s["costs"]["retention_held_from_subcontractors"] == "40000.00"
+    assert s["costs"]["subcontracts_committed"] == "1000000.00"
+    assert s["costs"]["subcontracts_claimed"] == "400000.00"
+    assert s["costs"]["subcontracts_remaining_commitment"] == "600000.00"
     assert s["budget_lines"][0]["actual"] == "400000.00"
 
     assert call(c, "post", f"/api/v1/claims/{cid}/pay/", org, {}).status_code == 400  # account required
