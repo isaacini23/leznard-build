@@ -163,3 +163,25 @@ def test_stock_count_rejects_stale_snapshot(org_a, user_a):
     with pytest.raises(ValidationError):
         post_stock_count(count, posted_by=user_a)
     assert count.status == "draft"
+
+
+@pytest.mark.django_db
+def test_multi_line_issue_aggregates_demand_before_posting(org_a, user_a):
+    item, store_a, _ = _inventory_fixture(org_a, user_a)
+    receipt = create_stock_movement(
+        org_a, movement_type="receipt", movement_date="2026-12-01",
+        created_by=user_a, idempotency_key="multi-r",
+        lines=[{"item": item, "quantity": "10", "to_store": store_a}],
+    )
+    post_stock_movement(receipt, posted_by=user_a)
+    issue = create_stock_movement(
+        org_a, movement_type="issue", movement_date="2026-12-01",
+        created_by=user_a, idempotency_key="multi-i",
+        lines=[
+            {"item": item, "quantity": "6", "from_store": store_a},
+            {"item": item, "quantity": "6", "from_store": store_a},
+        ],
+    )
+    with pytest.raises(ValidationError):
+        post_stock_movement(issue, posted_by=user_a)
+    assert stock_balance(item, store_a) == Decimal("10.000000")
