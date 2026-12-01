@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 import pytest
 from django.core.exceptions import ValidationError
 
@@ -61,7 +63,7 @@ def test_unit_conversion_requires_positive_factor_and_matching_dimension(org_a):
         conversion = UnitConversion.objects.create(
             from_unit=mass_kg, to_unit=mass_tonne, factor="0.001"
         )
-        assert str(conversion.factor) == "0.0010000000"
+        assert conversion.factor == Decimal("0.001")
         with pytest.raises(ValidationError):
             UnitConversion.objects.create(from_unit=mass_kg, to_unit=length_m, factor="1")
         with pytest.raises(ValidationError):
