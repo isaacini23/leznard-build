@@ -12,7 +12,7 @@ All endpoints are tenant-scoped and require an authenticated user with the corre
 
 ## Transfers
 
-- `POST /api/v1/bank-transfers/` — post a balanced transfer. Required: `source_account_id`, `destination_account_id`, `amount`, `transfer_date`; optional `reference`, `description`. Both facilities must be active, in the same company and same base currency. Cross-currency transfers are not supported yet. Foreign-currency opening balances are also blocked until exchange-rate and revaluation accounting is implemented; foreign-currency facilities should not be used for posted transactions yet.
+- `POST /api/v1/bank-transfers/` — post a balanced transfer. Required: `source_account_id`, `destination_account_id`, `amount`, `transfer_date`; optional `reference`, `description`. Both facilities must be active, in the same company and same base currency. Cross-currency transfers are not supported yet. Foreign-currency opening balances, statement imports and matching are blocked until exchange-rate and revaluation accounting is implemented; foreign-currency facilities should not be used for posted transactions yet.
 
 ## Statement imports and matching
 
