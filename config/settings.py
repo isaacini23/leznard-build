@@ -55,6 +55,7 @@ INSTALLED_APPS = [
     "apps.properties",
     "apps.payments",
     "apps.construction",
+    "apps.inventory",
 ]
 
 MIDDLEWARE = [
