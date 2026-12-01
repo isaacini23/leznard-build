@@ -26,29 +26,48 @@ def _bill_cost(cost):
 
 def project_summary(project: Project):
     costs = list(ProjectCost.objects.filter(project=project).select_related("purchase_bill", "budget_line"))
-    actual_by_line, unallocated = {}, ZERO
+    actual_by_line, pending_by_line = {}, {}
+    unallocated, pending_unallocated = ZERO, ZERO
     for cost in costs:
+        bill = cost.purchase_bill
         value = _bill_cost(cost)
+        pending_value = (bill.subtotal * bill.exchange_rate
+                         if bill.status == PurchaseBill.Status.DRAFT else ZERO)
         if cost.budget_line_id:
             actual_by_line[cost.budget_line_id] = actual_by_line.get(cost.budget_line_id, ZERO) + value
+            pending_by_line[cost.budget_line_id] = pending_by_line.get(cost.budget_line_id, ZERO) + pending_value
         else:
             unallocated += value
+            pending_unallocated += pending_value
     cost_to_date = sum(actual_by_line.values(), ZERO) + unallocated
+    pending_costs = sum(pending_by_line.values(), ZERO) + pending_unallocated
 
     lines, budget_total = [], ZERO
     for line in BudgetLine.objects.filter(project=project):
         actual = actual_by_line.get(line.pk, ZERO)
+        pending = pending_by_line.get(line.pk, ZERO)
         budget_total += line.budget_amount
         lines.append({
             "id": str(line.pk), "cost_type": line.cost_type, "description": line.description,
-            "budget": _m(line.budget_amount), "actual": _m(actual),
-            "remaining": _m(line.budget_amount - actual),
+            "budget": _m(line.budget_amount), "actual": _m(actual), "pending": _m(pending),
+            "remaining": _m(line.budget_amount - actual - pending),
             "percent_used": _m(actual * 100 / line.budget_amount) if line.budget_amount else "0.00",
             "over_budget": actual > line.budget_amount,
+            "over_committed_budget": actual + pending > line.budget_amount,
         })
 
     effective = effective_contract_value(project)
     invoiced = invoiced_to_date(project)
+    billing_committed = sum(
+        (l.invoice.subtotal * l.invoice.exchange_rate for l in ProjectInvoice.objects.filter(project=project).select_related("invoice")),
+        ZERO,
+    )
+    draft_billing = sum(
+        (l.invoice.subtotal * l.invoice.exchange_rate for l in ProjectInvoice.objects.filter(
+            project=project, invoice__status=SalesInvoice.Status.DRAFT
+        ).select_related("invoice")),
+        ZERO,
+    )
     links = list(ProjectInvoice.objects.filter(project=project).select_related("invoice"))
     billed_total = sum((l.invoice.total * l.invoice.exchange_rate for l in links if l.invoice.status == "posted"), ZERO)
     client_retention_held = sum((l.retention_held for l in links if l.invoice.status == "posted"), ZERO)
@@ -62,9 +81,11 @@ def project_summary(project: Project):
         subcontract__project=project, status=SubcontractClaim.Status.CERTIFIED
     )
     retention_held = sum((c.retention_held for c in claims), ZERO)
-    committed = Subcontract.objects.filter(project=project, status=Subcontract.Status.ACTIVE).aggregate(
-        t=Sum("contract_sum")
-    )["t"] or ZERO
+    active_subcontracts = Subcontract.objects.filter(project=project, status=Subcontract.Status.ACTIVE)
+    committed = active_subcontracts.aggregate(t=Sum("contract_sum"))["t"] or ZERO
+    claimed = SubcontractClaim.objects.filter(
+        subcontract__in=active_subcontracts
+    ).exclude(status=SubcontractClaim.Status.CANCELLED).aggregate(t=Sum("gross_amount"))["t"] or ZERO
 
     return {
         "project_id": str(project.pk), "code": project.code, "name": project.name, "status": project.status,
@@ -73,7 +94,9 @@ def project_summary(project: Project):
             "approved_variations": _m(effective - project.contract_value),
             "current_value": _m(effective),
             "billed_to_date": _m(invoiced),
-            "left_to_bill": _m(effective - invoiced),
+            "draft_billing": _m(draft_billing),
+            "billing_committed_to_date": _m(billing_committed),
+            "left_to_bill": _m(effective - billing_committed),
             "received_from_client": _m(received),
             "client_owes": _m(max(billed_total - client_retention_held - received, ZERO)),
             "retention_held_by_client": _m(client_retention_held),
@@ -81,9 +104,13 @@ def project_summary(project: Project):
         "costs": {
             "budget_total": _m(budget_total),
             "cost_to_date": _m(cost_to_date),
+            "pending_costs": _m(pending_costs),
             "unallocated_cost": _m(unallocated),
-            "budget_remaining": _m(budget_total - cost_to_date),
+            "pending_unallocated_cost": _m(pending_unallocated),
+            "budget_remaining": _m(budget_total - cost_to_date - pending_costs),
             "subcontracts_committed": _m(committed),
+            "subcontracts_claimed": _m(claimed),
+            "subcontracts_remaining_commitment": _m(max(committed - claimed, ZERO)),
             "retention_held_from_subcontractors": _m(retention_held),
         },
         "profit": {
@@ -94,6 +121,7 @@ def project_summary(project: Project):
         "bill_of_quantities": _boq(project),
         "budget_lines": lines,
         "lines_over_budget": sum(1 for l in lines if l["over_budget"]),
+        "lines_over_committed": sum(1 for l in lines if l["over_committed_budget"]),
     }
 
 
