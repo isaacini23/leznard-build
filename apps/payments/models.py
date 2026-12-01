@@ -340,10 +340,20 @@ class BankTransaction(TenantModel):
             or self.statement_import.bank_account_id != self.bank_account_id
         ):
             raise ValidationError({"statement_import": "Import must belong to this company and bank account."})
-        if self.matched_journal_line_id and self.matched_journal_line.organization_id != self.organization_id:
-            raise ValidationError({"matched_journal_line": "Matched ledger line must belong to this company."})
         if self.status in (self.Status.MATCHED, self.Status.RECONCILED) and not self.matched_journal_line_id:
             raise ValidationError({"matched_journal_line": "A matched transaction requires a ledger line."})
+        if self.matched_journal_line_id:
+            line = self.matched_journal_line
+            if line.organization_id != self.organization_id:
+                raise ValidationError({"matched_journal_line": "Matched ledger line must belong to this company."})
+            if line.account_id != self.bank_account.ledger_account_id:
+                raise ValidationError({"matched_journal_line": "Matched ledger line must use this bank account's ledger account."})
+            if line.entry.status not in ("posted", "reversed"):
+                raise ValidationError({"matched_journal_line": "Only posted ledger lines can be matched."})
+            if line.entry.entry_date != self.transaction_date:
+                raise ValidationError({"matched_journal_line": "Bank and ledger transaction dates must match."})
+            if line.base_debit_amount - line.base_credit_amount != self.amount:
+                raise ValidationError({"matched_journal_line": "Bank amount must equal the signed ledger movement."})
 
     def save(self, *args, **kwargs):
         if self.organization_id is None:
