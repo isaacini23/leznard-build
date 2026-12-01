@@ -28,3 +28,26 @@ Not included yet: client retention on progress invoices, bills of quantities, si
 
 ## Manager posting
 Managers can now post sales invoices, purchase bills and payments (`sales.invoice.post`, `purchases.bill.post`, `payments.payment.post`), so a business with no accountant is never blocked by drafts. Accountants keep these and remain optional.
+
+## Client retention, bill of quantities and valuations
+
+**Client retention.** Set `client_retention_percent` on a project (0–100). Every progress invoice
+copies it (override per invoice with `retention_percent`). The invoice is posted at its full value;
+the client pays the net, and the retention stays as the unpaid balance until released.
+`client_owes` in the summary excludes retention; `retention_held_by_client` shows it.
+
+- `POST /project-invoices/<id>/receive/` `{account, amount?, payment_date?}`: record the client's
+  payment (default: everything due now, capped at total less retention held). Needs `construction.payment.record`.
+- `POST /project-invoices/<id>/release-retention/` `{account, amount?, payment_date?}`: record
+  retention released by the client; only after the net is received.
+
+**Bill of quantities.**
+- `GET /projects/<id>/boq/`: items plus `summary` (total, work done, percent complete, difference from contract).
+- `POST /projects/<id>/boq/`: one item, or `{"items": [...]}` / a list for a whole bill
+  (`section`, `item_no` unique per project, `description`, `unit`, `quantity`, `rate`).
+- `PATCH /boq-items/<id>/`, `DELETE`: rate/unit are locked, and delete is blocked, once work is valued.
+
+**Valuations.**
+- `POST /projects/<id>/valuations/` `{measurements: {item_id: quantity_done_to_date} | [{item, quantity_done_to_date}], valuation_date?, retention_percent?}`.
+  Quantities are cumulative, cannot decrease or exceed the bill. Work done to date less what is already
+  billed becomes a progress invoice (with retention). `GET` lists valuations.

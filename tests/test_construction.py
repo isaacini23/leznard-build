@@ -11,8 +11,8 @@ from tests.test_properties import call, make_contact, register, staff_client
 pytestmark = pytest.mark.django_db
 
 
-def company():
-    c, org = register()
+def company(email="owner@example.com", name="Acme Homes"):
+    c, org = register(email, name)
     organization = Organization.objects.get(pk=org)
     with organization_context(org):
         create_default_chart_of_accounts(organization)
@@ -162,3 +162,64 @@ def test_permissions_manager_posting_and_isolation():
     assert call(o, "get", f"{base}/summary/", oorg).status_code == 404
     assert call(o, "post", f"{base}/invoices/", oorg, {"amount": "1"}).status_code == 404
     assert call(c, "delete", f"/api/v1/projects/{p['id']}/", org).status_code == 405
+
+
+def test_boq_valuations_and_client_retention_end_to_end():
+    c, org, bank = company()
+    p = project(c, org, contract_value="1000000", client_retention_percent="10")
+    base = f"/api/v1/projects/{p['id']}"
+    bulk = call(c, "post", f"{base}/boq/", org, {"items": [
+        {"section": "Substructure", "item_no": "1.1", "description": "Excavation", "unit": "m3", "quantity": "100", "rate": "2000"},
+        {"section": "Substructure", "item_no": "1.2", "description": "Concrete", "unit": "m3", "quantity": "50", "rate": "16000"},
+    ]})
+    assert bulk.status_code == 201, bulk.content
+    i1, i2 = bulk.json()[0]["id"], bulk.json()[1]["id"]
+    assert call(c, "post", f"{base}/boq/", org, {"item_no": "1.1", "description": "dup", "unit": "m", "quantity": "1", "rate": "1"}).status_code == 400
+    boq = call(c, "get", f"{base}/boq/", org).json()
+    assert boq["summary"]["total"] == "1000000.00" and boq["summary"]["percent_complete"] == "0.00"
+
+    # valuation 1: 50 m3 excavated (100,000) + 10 m3 concrete (160,000) = 260,000, 10% retention
+    assert call(c, "post", f"{base}/valuations/", org, {"measurements": {i1: "101"}}).status_code == 400  # over the bill
+    v1 = call(c, "post", f"{base}/valuations/", org, {"measurements": {i1: "50", i2: "10"}})
+    assert v1.status_code == 201, v1.content
+    assert v1.json()["amount"] == "260000.00" and v1.json()["retention_amount"] == "26000.00" and v1.json()["number"] == 1
+    assert call(c, "post", f"{base}/valuations/", org, {"measurements": {i1: "50"}}).status_code == 400  # nothing new
+    assert call(c, "post", f"{base}/valuations/", org, {"measurements": {i1: "40"}}).status_code == 400  # cannot go down
+    assert call(c, "patch", f"/api/v1/boq-items/{i1}/", org, {"rate": "9"}).status_code == 400  # locked
+    assert call(c, "delete", f"/api/v1/boq-items/{i1}/", org).status_code == 400
+    s = summary(c, org, p["id"])
+    assert s["bill_of_quantities"]["work_done_to_date"] == "260000.00" and s["bill_of_quantities"]["percent_complete"] == "26.00"
+    assert s["contract"]["client_owes"] == "234000.00" and s["contract"]["retention_held_by_client"] == "26000.00"
+
+    link = call(c, "get", f"{base}/invoices/", org).json()[0]["id"]
+    assert call(c, "post", f"/api/v1/project-invoices/{link}/receive/", org, {}).status_code == 400  # account required
+    assert call(c, "post", f"/api/v1/project-invoices/{link}/receive/", org, {"account": bank, "amount": "234000.01"}).status_code == 400
+    assert call(c, "post", f"/api/v1/project-invoices/{link}/release-retention/", org, {"account": bank}).status_code == 400  # net unpaid
+    r = call(c, "post", f"/api/v1/project-invoices/{link}/receive/", org, {"account": bank})
+    assert r.status_code == 200, r.content
+    assert call(c, "post", f"/api/v1/project-invoices/{link}/receive/", org, {"account": bank}).status_code == 400  # only retention left
+    assert summary(c, org, p["id"])["contract"]["client_owes"] == "0.00"
+    rel = call(c, "post", f"/api/v1/project-invoices/{link}/release-retention/", org, {"account": bank, "amount": "10000"})
+    assert rel.status_code == 200 and rel.json()["retention_held"] == "16000.00"
+    assert call(c, "post", f"/api/v1/project-invoices/{link}/release-retention/", org, {"account": bank, "amount": "16000.01"}).status_code == 400
+    assert call(c, "post", f"/api/v1/project-invoices/{link}/release-retention/", org, {"account": bank}).json()["retention_held"] == "0.00"
+    rows, balanced = tb(c, org)
+    assert balanced
+    ar = rows.get("Accounts Receivable")  # zero balances may be left out of the report
+    assert ar is None or float(ar["debit"]) == 0.0, ar  # all collected
+
+    # valuation 2 bills only the difference, and can override retention
+    v2 = call(c, "post", f"{base}/valuations/", org, {"measurements": [{"item": i1, "quantity_done_to_date": "100"}], "retention_percent": "0"})
+    assert v2.status_code == 201, v2.content
+    assert v2.json()["amount"] == "100000.00" and v2.json()["retention_amount"] == "0.00"
+    assert v2.json()["number"] == 2 and v2.json()["previously_billed"] == "260000.00"
+
+
+def test_boq_permissions_and_isolation():
+    c, org, bank = company()
+    p = project(c, org)
+    item = call(c, "post", f"/api/v1/projects/{p['id']}/boq/", org, {"item_no": "1", "description": "x", "unit": "no", "quantity": "1", "rate": "10"}).json()[0]
+    c2, org2, _ = company("other@example.com", "Other Builders")
+    assert call(c2, "get", f"/api/v1/projects/{p['id']}/boq/", org2).status_code == 404
+    assert call(c2, "patch", f"/api/v1/boq-items/{item['id']}/", org2, {"description": "hack"}).status_code == 404
+    assert call(c2, "post", f"/api/v1/projects/{p['id']}/valuations/", org2, {"measurements": {item["id"]: "1"}}).status_code == 404
