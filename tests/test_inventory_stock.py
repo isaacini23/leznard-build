@@ -185,3 +185,20 @@ def test_multi_line_issue_aggregates_demand_before_posting(org_a, user_a):
     with pytest.raises(ValidationError):
         post_stock_movement(issue, posted_by=user_a)
     assert stock_balance(item, store_a) == Decimal("10.000000")
+
+
+@pytest.mark.django_db
+def test_idempotency_key_returns_existing_movement(org_a, user_a):
+    item, store_a, _ = _inventory_fixture(org_a, user_a)
+    first = create_stock_movement(
+        org_a, movement_type="receipt", movement_date="2026-12-01",
+        created_by=user_a, idempotency_key="same-request",
+        lines=[{"item": item, "quantity": "4", "to_store": store_a}],
+    )
+    repeated = create_stock_movement(
+        org_a, movement_type="receipt", movement_date="2026-12-01",
+        created_by=user_a, idempotency_key="same-request",
+        lines=[{"item": item, "quantity": "999", "to_store": store_a}],
+    )
+    assert repeated.pk == first.pk
+    assert repeated.lines.count() == 1
