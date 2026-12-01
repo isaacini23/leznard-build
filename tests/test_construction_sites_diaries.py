@@ -195,5 +195,5 @@ def test_organisation_isolation_for_sites_reports_and_entries():
     assert call(client_b, "get", f"/api/v1/project-sites/{site['id']}/", org_b).status_code == 404
     assert call(client_b, "get", f"/api/v1/project-sites/{site['id']}/daily-reports/", org_b).status_code == 404
     assert call(client_b, "get", f"/api/v1/daily-reports/{report['id']}/", org_b).status_code == 404
-    assert call(client_b, "post", f"/api/v1/daily-reports/{report['id']}/approve/", org_b, {}).status_code == 403
+    assert call(client_b, "post", f"/api/v1/daily-reports/{report['id']}/approve/", org_b, {}).status_code == 404
     assert call(client_b, "get", f"/api/v1/projects/{project['id']}/sites/", org_b).status_code == 404
