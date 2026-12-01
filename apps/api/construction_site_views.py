@@ -156,7 +156,7 @@ class _SiteDiaryAPIView(APIView):
     def get_permissions(self):
         code = self.permission_code
         if isinstance(code, dict):
-            code = code.get(self.request.method)
+            code = code.get(self.request.method) or code.get("GET")
         return [IsAuthenticated(), require(code)()] if code else [IsAuthenticated()]
 
 
