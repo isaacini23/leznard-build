@@ -31,7 +31,7 @@ def test_register_creates_company_roles_and_administrator(client):
     assert org.name == "Acme Homes"
     assert org.base_currency == "NGN"
     with organization_context(org.id):
-        assert Role.objects.count() == 6
+        assert Role.objects.count() == 7
         assert RoleAssignment.objects.get(user=user).role.name == "Administrator"
 
 
@@ -71,7 +71,7 @@ def test_administrator_can_list_roles(client):
     org_id = str(User.objects.get(email="owner@example.com").memberships.get().organization_id)
     response = client.get("/api/v1/roles/", HTTP_X_ORGANIZATION_ID=org_id)
     assert response.status_code == 200
-    assert len(response.json()) == 6
+    assert len(response.json()) == 7
 
 
 def test_user_without_permission_gets_403(client, org_a):
