@@ -4,6 +4,8 @@ from . import views
 from . import stock_views
 
 urlpatterns = [
+    path("stock-counts/", stock_views.StockCountListCreateView.as_view(), name="inventory-stock-counts"),
+    path("stock-counts/<uuid:pk>/post/", stock_views.StockCountPostView.as_view(), name="inventory-stock-count-post"),
     path("stock-movements/", stock_views.StockMovementListCreateView.as_view(), name="inventory-stock-movements"),
     path("stock-movements/<uuid:pk>/", stock_views.StockMovementDetailView.as_view(), name="inventory-stock-movement-detail"),
     path("stock-movements/<uuid:pk>/post/", stock_views.StockMovementPostView.as_view(), name="inventory-stock-movement-post"),
