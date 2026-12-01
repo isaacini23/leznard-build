@@ -184,8 +184,8 @@ def match_bank_transaction(transaction_record, journal_line):
         line = JournalLine.unscoped.select_for_update().select_related("entry", "account").get(pk=journal_line.pk)
         if tx.organization_id != line.organization_id or line.account_id != tx.bank_account.ledger_account_id:
             raise ValidationError("Ledger line must belong to this company and the selected bank ledger account.")
-        if line.entry.status not in (JournalEntry.Status.POSTED, JournalEntry.Status.REVERSED):
-            raise ValidationError("Only posted ledger entries can be matched.")
+        if line.entry.status != JournalEntry.Status.POSTED:
+            raise ValidationError("Only currently posted ledger entries can be matched; reversed entries must not be reconciled.")
         if line.entry.entry_date != tx.transaction_date:
             raise ValidationError("The bank and ledger transaction dates must match.")
         ledger_amount = line.base_debit_amount - line.base_credit_amount
@@ -211,6 +211,17 @@ def complete_reconciliation(reconciliation, *, completed_by=None):
         ).get(pk=reconciliation.pk)
         if recon.status != BankReconciliation.Status.DRAFT:
             raise ValidationError("Only draft reconciliations can be completed.")
+        overlapping = BankReconciliation.unscoped.filter(
+            organization_id=recon.organization_id,
+            bank_account=recon.bank_account,
+            status=BankReconciliation.Status.COMPLETED,
+            start_date__lte=recon.end_date,
+            end_date__gte=recon.start_date,
+        ).exclude(pk=recon.pk).exists()
+        if overlapping:
+            raise ValidationError({
+                "period": "This date range overlaps an already completed reconciliation for this account."
+            })
         transactions = list(BankTransaction.unscoped.select_for_update().filter(
             organization_id=recon.organization_id, bank_account=recon.bank_account,
             transaction_date__gte=recon.start_date, transaction_date__lte=recon.end_date,
