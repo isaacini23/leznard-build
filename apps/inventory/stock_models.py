@@ -124,6 +124,9 @@ class StockLedgerEntry(TenantModel):
     def save(self, *args, **kwargs):
         if self.pk and StockLedgerEntry.unscoped.filter(pk=self.pk).exists():
             raise ValidationError("Posted stock ledger entries are immutable.")
+        if self.organization_id is None:
+            self.organization_id = get_current_org_id()
+        self.full_clean()
         super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
@@ -230,3 +233,8 @@ class StockCountLine(TenantModel):
             self.organization_id = get_current_org_id()
         self.full_clean()
         super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        if self.stock_count.status != StockCount.Status.DRAFT:
+            raise ValidationError("Lines in posted stock counts cannot be deleted.")
+        return super().delete(*args, **kwargs)
