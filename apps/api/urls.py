@@ -39,6 +39,7 @@ urlpatterns = [
         views.RevokeAccountantInvitationView.as_view(),
     ),
     path("bank-accounts/", banking_views.BankAccountListCreateView.as_view()),
+    path("bank-accounts/balances/", banking_views.BankAccountBalancesView.as_view()),
     path("bank-accounts/<uuid:pk>/", banking_views.BankAccountDetailView.as_view()),
     path("bank-accounts/<uuid:pk>/opening-balance/", banking_views.BankOpeningBalanceView.as_view()),
     path("bank-transfers/", banking_views.BankTransferView.as_view()),
