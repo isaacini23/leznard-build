@@ -94,6 +94,17 @@ def link_bill_to_project(project, bill_id, budget_line_id=None):
 
 
 def invoiced_to_date(project):
+    """Posted billing to date, excluding draft invoices."""
+    total = ZERO
+    for link in ProjectInvoice.objects.filter(
+        project=project, invoice__status=SalesInvoice.Status.POSTED
+    ).select_related("invoice"):
+        total += link.invoice.subtotal * link.invoice.exchange_rate
+    return total
+
+
+def billing_committed_to_date(project):
+    """All linked billing, including drafts that reserve part of the contract value."""
     total = ZERO
     for link in ProjectInvoice.objects.filter(project=project).select_related("invoice"):
         total += link.invoice.subtotal * link.invoice.exchange_rate
@@ -110,7 +121,7 @@ def create_progress_invoice(
     if project.status in (Project.Status.CANCELLED,):
         raise ValidationError({"project": "A cancelled project cannot be billed."})
     amount = _amount(amount)
-    remaining = effective_contract_value(project) - invoiced_to_date(project)
+    remaining = effective_contract_value(project) - billing_committed_to_date(project)
     if amount > remaining:
         raise ValidationError({"amount": f"That is more than the {remaining:.2f} left to bill on this contract."})
     if revenue_account_id:
