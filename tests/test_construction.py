@@ -79,6 +79,21 @@ def test_costs_link_to_budget_lines_and_drafts_do_not_count():
     assert link.status_code == 201, link.content
     assert call(c, "post", f"{base}/costs/", org, {"purchase_bill": str(bill.pk)}).status_code == 400  # already charged
     assert summary(c, org, p["id"])["costs"]["cost_to_date"] == "0.00"  # still a draft
+    # A separate linked draft bill is a pending cost, not an actual expense.
+    with organization_context(org):
+        draft_bill = PurchaseBill.objects.create(
+            supplier=Contact.unscoped.get(pk=supplier["id"]), number="B-2", document_date="2027-03-02",
+            due_date="2027-04-01", currency="NGN")
+        PurchaseBillLine.objects.create(
+            bill=draft_bill, description="Extra cement", quantity=1, unit_price="25000",
+            expense_account=expense)
+    draft_link = call(c, "post", f"{base}/costs/", org, {"purchase_bill": str(draft_bill.pk), "budget_line": line["id"]})
+    assert draft_link.status_code == 201, draft_link.content
+    pending = summary(c, org, p["id"])
+    assert pending["costs"]["cost_to_date"] == "0.00"
+    assert pending["costs"]["pending_costs"] == "25000.00"
+    assert pending["budget_lines"][0]["pending"] == "25000.00"
+    assert pending["budget_lines"][0]["remaining"] == "75000.00"
     assert call(c, "post", f"/api/v1/purchase-bills/{bill.pk}/post/", org).status_code == 200
     s = summary(c, org, p["id"])
     assert s["costs"]["cost_to_date"] == "120000.00" and s["lines_over_budget"] == 1
@@ -152,8 +167,18 @@ def test_permissions_manager_posting_and_isolation():
     assert call(mgr, "post", f"{base}/budget/", org, {"cost_type": "labour", "description": "Crew", "budget_amount": "5"}).status_code == 201
     draft = call(c, "post", f"{base}/invoices/", org, {"amount": "1000", "post": False}).json()
     assert draft["status"] == "draft"
+    draft_summary = summary(c, org, p["id"])
+    assert draft_summary["contract"]["billed_to_date"] == "0.00"
+    assert draft_summary["contract"]["draft_billing"] == "1000.00"
+    assert draft_summary["contract"]["billing_committed_to_date"] == "1000.00"
+    assert draft_summary["contract"]["left_to_bill"] == "9999000.00"
+    # Draft billing reserves contract capacity but is not reported as actual billing.
+    assert call(c, "post", f"{base}/invoices/", org, {"amount": "9999001"}).status_code == 400
     # Managers can post documents themselves: nothing waits on an accountant
     assert call(mgr, "post", f"/api/v1/sales-invoices/{draft['invoice']}/post/", org).status_code == 200
+    posted_summary = summary(c, org, p["id"])
+    assert posted_summary["contract"]["billed_to_date"] == "1000.00"
+    assert posted_summary["contract"]["draft_billing"] == "0.00"
     acct = staff_client(org, "Accountant", "acct@example.com")
     assert call(acct, "get", "/api/v1/projects/", org).status_code == 200
     assert call(acct, "post", f"{base}/invoices/", org, {"amount": "1000"}).status_code == 201
