@@ -267,6 +267,10 @@ class BankAccount(TenantModel):
                 raise ValidationError({"ledger_account": "The linked ledger account must be active."})
 
     def save(self, *args, **kwargs):
+        if self.organization_id is None:
+            self.organization_id = get_current_org_id()
+        if self.organization_id is None:
+            raise PermissionDenied("No active organization; refusing to save a bank record.")
         self.full_clean()
         super().save(*args, **kwargs)
 
@@ -342,6 +346,10 @@ class BankTransaction(TenantModel):
             raise ValidationError({"matched_journal_line": "A matched transaction requires a ledger line."})
 
     def save(self, *args, **kwargs):
+        if self.organization_id is None:
+            self.organization_id = get_current_org_id()
+        if self.organization_id is None:
+            raise PermissionDenied("No active organization; refusing to save a bank record.")
         self.full_clean()
         super().save(*args, **kwargs)
 
@@ -374,6 +382,10 @@ class BankReconciliation(TenantModel):
             raise ValidationError({"end_date": "The reconciliation end date cannot precede its start date."})
 
     def save(self, *args, **kwargs):
+        if self.organization_id is None:
+            self.organization_id = get_current_org_id()
+        if self.organization_id is None:
+            raise PermissionDenied("No active organization; refusing to save a bank record.")
         self.full_clean()
         super().save(*args, **kwargs)
 
@@ -398,5 +410,9 @@ class BankReconciliationItem(TenantModel):
                 raise ValidationError({"transaction": "Only unmatched or matched transactions can be reconciled."})
 
     def save(self, *args, **kwargs):
+        if self.organization_id is None:
+            self.organization_id = get_current_org_id()
+        if self.organization_id is None:
+            raise PermissionDenied("No active organization; refusing to save a bank record.")
         self.full_clean()
         super().save(*args, **kwargs)
