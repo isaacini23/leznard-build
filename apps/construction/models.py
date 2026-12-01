@@ -3,6 +3,8 @@ Money flows through the normal sales, purchase and payment records; these models
 to a project so the project can be costed and reported on."""
 from decimal import Decimal
 
+from django.conf import settings
+
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
@@ -307,3 +309,260 @@ class SubcontractClaim(_Validated):
         super().clean()
         if self.subcontract_id:
             _same_company(self, "subcontract", self.subcontract)
+
+
+
+class ProjectSite(_Validated):
+    """A physical work location within a construction project."""
+
+    class SiteType(models.TextChoices):
+        BUILDING = "building", "Building"
+        ROAD = "road", "Road"
+        BRIDGE = "bridge", "Bridge"
+        DRAINAGE = "drainage", "Drainage"
+        INFRASTRUCTURE = "infrastructure", "Infrastructure"
+        OTHER = "other", "Other"
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Active"
+        COMPLETED = "completed", "Completed"
+
+    project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="sites")
+    site_code = models.CharField(max_length=30)
+    name = models.CharField(max_length=200)
+    address = models.CharField(max_length=300, blank=True)
+    location_description = models.TextField(blank=True)
+    site_type = models.CharField(max_length=20, choices=SiteType.choices, default=SiteType.OTHER)
+    site_manager = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="managed_project_sites",
+        null=True, blank=True,
+    )
+    start_date = models.DateField(null=True, blank=True)
+    expected_completion_date = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.ACTIVE)
+
+    class Meta:
+        ordering = ["project__code", "site_code"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "project", "site_code"],
+                name="construction_site_code_per_project",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.site_code:
+            self.site_code = self.site_code.strip().upper()
+        if self.name:
+            self.name = self.name.strip()
+        if self.project_id:
+            _same_company(self, "project", self.project)
+        if self.site_manager_id and self.organization_id:
+            from apps.organizations.models import Membership
+            if not Membership.objects.filter(
+                user_id=self.site_manager_id,
+                organization_id=self.organization_id,
+                status=Membership.Status.ACTIVE,
+            ).exists():
+                raise ValidationError({
+                    "site_manager": "The site manager must be an active member of this organization."
+                })
+        if self.start_date and self.expected_completion_date and self.expected_completion_date < self.start_date:
+            raise ValidationError({
+                "expected_completion_date": "Expected completion cannot be before the site start date."
+            })
+
+    def __str__(self):
+        return f"{self.project.code}/{self.site_code} - {self.name}"
+
+
+class DailySiteReport(_Validated):
+    """One daily report per site and date. Submitted content is immutable except by correction."""
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        SUBMITTED = "submitted", "Submitted"
+        APPROVED = "approved", "Approved"
+
+    CONTENT_FIELDS = (
+        "report_date", "weather", "working_conditions", "workers_on_site",
+        "work_activities", "work_progress", "quantities_completed",
+        "materials_received", "materials_used", "equipment_present",
+        "delays_and_reasons", "site_instructions", "safety_observations",
+        "safety_incidents", "general_remarks",
+    )
+
+    site = models.ForeignKey(ProjectSite, on_delete=models.PROTECT, related_name="daily_reports")
+    report_date = models.DateField()
+    prepared_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="prepared_site_reports"
+    )
+    weather = models.CharField(max_length=100, blank=True)
+    working_conditions = models.TextField(blank=True)
+    workers_on_site = models.PositiveIntegerField(default=0)
+    work_activities = models.TextField(blank=True)
+    work_progress = models.TextField(blank=True)
+    quantities_completed = models.JSONField(default=list, blank=True)
+    materials_received = models.JSONField(default=list, blank=True)
+    materials_used = models.JSONField(default=list, blank=True)
+    equipment_present = models.JSONField(default=list, blank=True)
+    delays_and_reasons = models.TextField(blank=True)
+    site_instructions = models.TextField(blank=True)
+    safety_observations = models.TextField(blank=True)
+    safety_incidents = models.TextField(blank=True, help_text="Record-only notes; this is not an incident-management workflow.")
+    general_remarks = models.TextField(blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT)
+    submitted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="submitted_site_reports",
+        null=True, blank=True,
+    )
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="approved_site_reports",
+        null=True, blank=True,
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-report_date", "site__site_code"]
+        constraints = [
+            models.UniqueConstraint(fields=["site", "report_date"], name="one_daily_report_per_site_date"),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.site_id:
+            _same_company(self, "site", self.site)
+        from apps.organizations.models import Membership
+        for field in ("prepared_by", "submitted_by", "approved_by"):
+            user_id = getattr(self, f"{field}_id")
+            if user_id and self.organization_id and not Membership.objects.filter(
+                user_id=user_id, organization_id=self.organization_id,
+                status=Membership.Status.ACTIVE,
+            ).exists():
+                raise ValidationError({field: "This user must be an active member of this organization."})
+        if self.status == self.Status.SUBMITTED and (not self.submitted_by_id or not self.submitted_at):
+            raise ValidationError({"status": "A submitted report must record who submitted it and when."})
+        if self.status == self.Status.APPROVED and (
+            not self.submitted_by_id or not self.submitted_at or not self.approved_by_id or not self.approved_at
+        ):
+            raise ValidationError({"status": "An approved report must retain submission and approval audit details."})
+
+    def save(self, *args, **kwargs):
+        if self.pk and not getattr(self, "_correction_in_progress", False):
+            previous = type(self).unscoped.filter(pk=self.pk).first()
+            if previous and previous.status != self.Status.DRAFT:
+                changed = [
+                    field for field in self.CONTENT_FIELDS
+                    if getattr(previous, field) != getattr(self, field)
+                ]
+                if changed:
+                    raise ValidationError({
+                        "status": "Submitted or approved reports are immutable; use the audited correction workflow."
+                    })
+        return super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.site.site_code} - {self.report_date}"
+
+
+class SiteDiaryEntry(_Validated):
+    class EntryType(models.TextChoices):
+        WORK_PERFORMED = "work_performed", "Work performed"
+        DELAY = "delay", "Delay"
+        INSTRUCTION = "instruction", "Instruction"
+        SAFETY_OBSERVATION = "safety_observation", "Safety observation"
+        VISITOR_INSPECTION = "visitor_inspection", "Visitor or inspection"
+        OTHER = "other", "Other"
+
+    report = models.ForeignKey(DailySiteReport, on_delete=models.CASCADE, related_name="entries")
+    entry_type = models.CharField(max_length=24, choices=EntryType.choices)
+    description = models.TextField()
+    entry_time = models.TimeField(null=True, blank=True)
+    responsible_person = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="responsible_site_diary_entries",
+        null=True, blank=True,
+    )
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["entry_time", "created_at"]
+
+    def clean(self):
+        super().clean()
+        if self.report_id:
+            _same_company(self, "report", self.report)
+            if self.report.status != DailySiteReport.Status.DRAFT:
+                raise ValidationError({"report": "Entries can only be added while the daily report is a draft."})
+        if self.responsible_person_id and self.organization_id:
+            from apps.organizations.models import Membership
+            if not Membership.objects.filter(
+                user_id=self.responsible_person_id, organization_id=self.organization_id,
+                status=Membership.Status.ACTIVE,
+            ).exists():
+                raise ValidationError({
+                    "responsible_person": "The responsible person must be an active member of this organization."
+                })
+
+    def __str__(self):
+        return f"{self.get_entry_type_display()} - {self.report}"
+
+
+class SiteDiaryCorrection(_Validated):
+    """A proposed correction to a submitted/approved report, applied with before/after snapshots."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPLIED = "applied", "Applied"
+        REJECTED = "rejected", "Rejected"
+
+    report = models.ForeignKey(DailySiteReport, on_delete=models.PROTECT, related_name="corrections")
+    reason = models.TextField()
+    proposed_changes = models.JSONField()
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="requested_site_diary_corrections"
+    )
+    requested_at = models.DateTimeField(auto_now_add=True)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="decided_site_diary_corrections",
+        null=True, blank=True,
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+    before_snapshot = models.JSONField(default=dict, blank=True)
+    after_snapshot = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["-requested_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["report"], condition=models.Q(status="pending"),
+                name="one_pending_diary_correction",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.report_id:
+            _same_company(self, "report", self.report)
+            if self.report.status == DailySiteReport.Status.DRAFT:
+                raise ValidationError({"report": "Corrections are only available after report submission."})
+        if not (self.reason or "").strip():
+            raise ValidationError({"reason": "A correction reason is required."})
+        if self.organization_id:
+            from apps.organizations.models import Membership
+            for field in ("requested_by", "decided_by"):
+                user_id = getattr(self, f"{field}_id")
+                if user_id and not Membership.objects.filter(
+                    user_id=user_id, organization_id=self.organization_id,
+                    status=Membership.Status.ACTIVE,
+                ).exists():
+                    raise ValidationError({field: "This user must be an active member of this organization."})
+        if not isinstance(self.proposed_changes, dict) or not self.proposed_changes:
+            raise ValidationError({"proposed_changes": "Provide at least one proposed field change."})
+        invalid = set(self.proposed_changes) - set(DailySiteReport.CONTENT_FIELDS)
+        if invalid:
+            raise ValidationError({
+                "proposed_changes": f"These fields cannot be corrected: {', '.join(sorted(invalid))}."
+            })
