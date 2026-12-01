@@ -15,7 +15,7 @@ All endpoints are tenant-scoped and require an authenticated user with the corre
 
 ## Statement imports and matching
 
-- `POST /api/v1/bank-transactions/import/` — import CSV text using `bank_account_id`, `filename`, and `csv_text`. Required CSV columns: `date` (YYYY-MM-DD) and `amount`; optional: `description`, `reference`, `id`. Positive amounts are deposits; negative amounts are withdrawals. The response reports accepted and rejected rows.
+- `POST /api/v1/bank-transactions/import/` — import CSV text using `bank_account_id`, `filename`, and `csv_text`. Set `preview=true` to validate and preview rows without saving them; omit it or set false to import. Required CSV columns: `date` (YYYY-MM-DD) and `amount`; optional: `description`, `reference`, `id`. Positive amounts are deposits; negative amounts are withdrawals. The response reports accepted and rejected rows.
 - `GET /api/v1/bank-transactions/` — list statement transactions; optional filters: `bank_account`, `status`.
 - `POST /api/v1/bank-transactions/{id}/match/` — match a statement transaction to a posted journal line using `journal_line_id`. Account, date and signed base-currency amount must agree exactly.
 
