@@ -67,6 +67,28 @@ def post_stock_movement(movement, *, posted_by):
         # Lock store rows in stable order to serialize competing issues/transfers.
         store_ids = sorted({str(sid) for line in lines for sid in (line.from_store_id, line.to_store_id) if sid})
         list(Store.unscoped.select_for_update().filter(pk__in=store_ids).order_by("pk"))
+        outgoing_totals = {}
+        for line in lines:
+            kind = locked.movement_type
+            is_outgoing = (
+                kind in (StockMovement.MovementType.ISSUE, StockMovement.MovementType.TRANSFER)
+                or (kind == StockMovement.MovementType.ADJUSTMENT
+                    and line.adjustment_direction == StockMovementLine.AdjustmentDirection.DECREASE)
+            )
+            if is_outgoing:
+                key = (line.item_id, line.from_store_id)
+                outgoing_totals[key] = outgoing_totals.get(key, Decimal("0")) + line.quantity
+        for (item_id, store_id), required in outgoing_totals.items():
+            item = InventoryItem.unscoped.get(pk=item_id)
+            source = Store.unscoped.get(pk=store_id)
+            balance = stock_balance(item, source)
+            reserved = reserved_quantity(item, source)
+            if balance - reserved < required:
+                raise ValidationError({
+                    "quantity": f"Insufficient available stock for {item.sku} in {source.code}; "
+                    f"required {required}, available {balance - reserved}."
+                })
+
         ledger_rows = []
         for line in lines:
             kind = locked.movement_type
@@ -75,12 +97,6 @@ def post_stock_movement(movement, *, posted_by):
                 and line.adjustment_direction == StockMovementLine.AdjustmentDirection.DECREASE
             ):
                 source = line.from_store
-                balance = stock_balance(line.item, source)
-                reserved = reserved_quantity(line.item, source)
-                if balance - reserved < line.quantity:
-                    raise ValidationError({
-                        "quantity": f"Insufficient available stock for {line.item.sku} in {source.code}."
-                    })
                 ledger_rows.append(StockLedgerEntry(
                     organization_id=locked.organization_id, movement_line=line, item=line.item, store=source,
                     location=line.from_location, quantity_delta=-line.quantity,
