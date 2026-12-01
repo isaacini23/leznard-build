@@ -1,6 +1,8 @@
 from datetime import date
 from decimal import Decimal
 
+from django.db.models import Sum
+
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.shortcuts import get_object_or_404
 from rest_framework.permissions import IsAuthenticated
@@ -42,6 +44,46 @@ def _bank_account_payload(account):
         "ledger_account_name": account.ledger_account.name,
         "is_active": account.is_active,
     }
+
+
+class BankAccountBalancesView(APIView):
+    """Return ledger-backed balances and unreconciled statement counts per facility."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if not has_permission(request.user, "banking.account.view", get_current_org_id()):
+            return Response({"detail": "Permission denied."}, status=403)
+        rows = BankAccount.objects.select_related(
+            "organization", "ledger_account"
+        ).order_by("name")
+        results = []
+        for account in rows:
+            totals = JournalLine.objects.filter(
+                account_id=account.ledger_account_id,
+                entry__status="posted",
+            ).aggregate(
+                debit=Sum("base_debit_amount"),
+                credit=Sum("base_credit_amount"),
+            )
+            balance = (totals["debit"] or Decimal("0")) - (totals["credit"] or Decimal("0"))
+            results.append({
+                **_bank_account_payload(account),
+                "ledger_balance_base_currency": str(balance),
+                "base_currency": account.organization.base_currency.upper(),
+                "unmatched_statement_transactions": BankTransaction.objects.filter(
+                    bank_account=account,
+                    status=BankTransaction.Status.UNMATCHED,
+                ).count(),
+                "matched_not_reconciled_transactions": BankTransaction.objects.filter(
+                    bank_account=account,
+                    status=BankTransaction.Status.MATCHED,
+                ).count(),
+                "draft_reconciliations": BankReconciliation.objects.filter(
+                    bank_account=account,
+                    status=BankReconciliation.Status.DRAFT,
+                ).count(),
+            })
+        return Response(results)
 
 
 class BankAccountListCreateView(APIView):
