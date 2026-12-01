@@ -1,0 +1,20 @@
+from django.urls import path
+
+from . import views
+
+urlpatterns = [
+    path("categories/", views.CategoryListView.as_view(), name="inventory-categories"),
+    path("categories/<uuid:pk>/", views.CategoryDetailView.as_view(), name="inventory-category-detail"),
+    path("items/", views.ItemListView.as_view(), name="inventory-items"),
+    path("items/<uuid:pk>/", views.ItemDetailView.as_view(), name="inventory-item-detail"),
+    path("units/", views.UnitListView.as_view(), name="inventory-units"),
+    path("units/<uuid:pk>/", views.UnitDetailView.as_view(), name="inventory-unit-detail"),
+    path("unit-conversions/", views.UnitConversionListView.as_view(), name="inventory-unit-conversions"),
+    path("unit-conversions/<uuid:pk>/", views.UnitConversionDetailView.as_view(), name="inventory-unit-conversion-detail"),
+    path("stores/", views.StoreListView.as_view(), name="inventory-stores"),
+    path("stores/<uuid:pk>/", views.StoreDetailView.as_view(), name="inventory-store-detail"),
+    path("stores/<uuid:store_id>/locations/", views.StoreLocationsView.as_view(), name="inventory-store-locations"),
+    path("store-locations/<uuid:pk>/", views.StoreLocationDetailView.as_view(), name="inventory-store-location-detail"),
+    path("stores/<uuid:store_id>/access/", views.StoreAccessListView.as_view(), name="inventory-store-access"),
+    path("store-access/<uuid:pk>/", views.StoreAccessDetailView.as_view(), name="inventory-store-access-detail"),
+]

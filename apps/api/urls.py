@@ -140,5 +140,6 @@ urlpatterns = [
     path("claims/<uuid:pk>/release-retention/", construction_views.ClaimReleaseRetentionView.as_view()),
     path("", include("apps.contacts.urls")),
     path("", include("apps.sales.urls")),
+    path("inventory/", include("apps.inventory.urls")),
     path("", include("apps.payments.urls")),
 ]
