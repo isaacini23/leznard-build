@@ -79,7 +79,7 @@ def test_costs_link_to_budget_lines_and_drafts_do_not_count():
     assert link.status_code == 201, link.content
     assert call(c, "post", f"{base}/costs/", org, {"purchase_bill": str(bill.pk)}).status_code == 400  # already charged
     assert summary(c, org, p["id"])["costs"]["cost_to_date"] == "0.00"  # still a draft
-    # A separate linked draft bill is a pending cost, not an actual expense.
+    # Both linked draft bills are pending costs, not actual expenses, until posted.
     with organization_context(org):
         draft_bill = PurchaseBill.objects.create(
             supplier=Contact.unscoped.get(pk=supplier["id"]), number="B-2", document_date="2027-03-02",
@@ -91,9 +91,9 @@ def test_costs_link_to_budget_lines_and_drafts_do_not_count():
     assert draft_link.status_code == 201, draft_link.content
     pending = summary(c, org, p["id"])
     assert pending["costs"]["cost_to_date"] == "0.00"
-    assert pending["costs"]["pending_costs"] == "25000.00"
-    assert pending["budget_lines"][0]["pending"] == "25000.00"
-    assert pending["budget_lines"][0]["remaining"] == "75000.00"
+    assert pending["costs"]["pending_costs"] == "145000.00"
+    assert pending["budget_lines"][0]["pending"] == "145000.00"
+    assert pending["budget_lines"][0]["remaining"] == "-45000.00"
     assert call(c, "post", f"/api/v1/purchase-bills/{bill.pk}/post/", org).status_code == 200
     s = summary(c, org, p["id"])
     assert s["costs"]["cost_to_date"] == "120000.00" and s["lines_over_budget"] == 1
