@@ -14,15 +14,21 @@ from .models import (
 
 
 def stock_balance(item, store):
-    total = StockLedgerEntry.objects.filter(item=item, store=store).aggregate(
-        total=Sum("quantity_delta")
-    )["total"]
+    # Internal stock calculations must not depend on the caller's active tenant
+    # context. Scope explicitly to the item's organization to avoid both
+    # false zero balances and cross-tenant aggregation.
+    total = StockLedgerEntry.unscoped.filter(
+        organization_id=item.organization_id, item=item, store=store
+    ).aggregate(total=Sum("quantity_delta"))["total"]
     return total or Decimal("0")
 
 
 def reserved_quantity(item, store, *, exclude_reservation=None):
-    rows = StockReservation.objects.filter(
-        item=item, store=store, status=StockReservation.Status.ACTIVE
+    rows = StockReservation.unscoped.filter(
+        organization_id=item.organization_id,
+        item=item,
+        store=store,
+        status=StockReservation.Status.ACTIVE,
     )
     if exclude_reservation:
         rows = rows.exclude(pk=exclude_reservation)
