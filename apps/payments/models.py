@@ -373,6 +373,10 @@ class BankReconciliation(TenantModel):
         if self.end_date and self.start_date and self.end_date < self.start_date:
             raise ValidationError({"end_date": "The reconciliation end date cannot precede its start date."})
 
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
 
 class BankReconciliationItem(TenantModel):
     reconciliation = models.ForeignKey(BankReconciliation, on_delete=models.PROTECT, related_name="items")
