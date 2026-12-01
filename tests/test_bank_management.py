@@ -92,7 +92,7 @@ class BankManagementTests(TestCase):
             with self.assertRaises(ValidationError):
                 import_bank_statement(
                     foreign_bank,
-                    csv_text="date,amount\\n2026-01-03,100\\n",
+                    csv_text="date,amount\n2026-01-03,100\n",
                     filename="usd.csv",
                 )
 
@@ -117,9 +117,9 @@ class BankManagementTests(TestCase):
     def test_duplicate_statement_external_ids_are_rejected(self):
         with organization_context(self.org.pk):
             csv_text = (
-                "date,description,amount,id\\n"
-                "2026-01-03,First deposit,100,EXT-DUP\\n"
-                "2026-01-04,Repeated deposit,200,EXT-DUP\\n"
+                "date,description,amount,id\n"
+                "2026-01-03,First deposit,100,EXT-DUP\n"
+                "2026-01-04,Repeated deposit,200,EXT-DUP\n"
             )
             batch, errors = import_bank_statement(
                 self.bank, csv_text=csv_text, filename="duplicates.csv"
