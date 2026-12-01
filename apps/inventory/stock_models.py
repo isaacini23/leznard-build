@@ -189,8 +189,8 @@ class StockCount(TenantModel):
         super().clean()
         if self.store_id and self.store.organization_id != self.organization_id:
             raise ValidationError({"store": "Stock count store must belong to this organization."})
-        if self.status == self.Status.POSTED and (not self.posted_at or not self.posted_by_id or not self.adjustment_movement_id):
-            raise ValidationError("Posted stock counts require posting details and an adjustment movement.")
+        if self.status == self.Status.POSTED and (not self.posted_at or not self.posted_by_id):
+            raise ValidationError("Posted stock counts require posting audit details.")
 
     def save(self, *args, **kwargs):
         if self.organization_id is None:
