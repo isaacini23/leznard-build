@@ -144,3 +144,45 @@ def test_member_endpoints_enforce_role_permissions_and_tenant_boundaries():
     )
     assert hidden.status_code == 404
     assert call(owner_a, "get", "/api/v1/organizations/current/", organization_b).status_code == 403
+
+
+def test_member_manager_cannot_assign_a_role_with_more_permissions_than_their_own():
+    owner, organization_id = register()
+    manager = User.objects.create_user(email="member-manager@example.com", password="Str0ng-pass-123")
+    Membership.objects.create(user=manager, organization_id=organization_id)
+    with organization_context(organization_id):
+        limited_role = Role.objects.create(
+            name="Limited Member Manager",
+            permissions=["access.role.manage"],
+        )
+        RoleAssignment.objects.create(user=manager, role=limited_role)
+
+    manager_client = Client()
+    manager_client.force_login(manager)
+    employee_client = staff_client(organization_id, "Employee", "target@example.com")
+    target = User.objects.get(email="target@example.com")
+    membership = Membership.objects.get(user=target, organization_id=organization_id)
+    admin_role = call(owner, "get", "/api/v1/roles/", organization_id).json()
+    administrator = next(row for row in admin_role if row["name"] == "Administrator")
+
+    response = call(
+        manager_client,
+        "patch",
+        f"/api/v1/organization-members/{membership.id}/",
+        organization_id,
+        {"role_id": administrator["id"]},
+    )
+    assert response.status_code == 403, response.content
+
+
+def test_member_cannot_suspend_their_own_membership():
+    owner, organization_id = register()
+    membership = Membership.objects.get(user__email="owner@example.com", organization_id=organization_id)
+    response = call(
+        owner,
+        "patch",
+        f"/api/v1/organization-members/{membership.id}/",
+        organization_id,
+        {"status": "suspended"},
+    )
+    assert response.status_code == 400
