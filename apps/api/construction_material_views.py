@@ -164,6 +164,11 @@ class ProjectSiteStoreSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "site", "store_code", "store_name", "is_active"]
 
 
+class ProjectSiteStoreCreateSerializer(serializers.Serializer):
+    store = serializers.UUIDField()
+    is_default = serializers.BooleanField(required=False, default=False)
+
+
 class ProjectSiteStoresView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -182,9 +187,7 @@ class ProjectSiteStoresView(APIView):
         site = ProjectSite.objects.filter(pk=site_id).first()
         if site is None:
             return Response(status=404)
-        serializer = serializers.Serializer(data=request.data)
-        serializer.fields["store"] = serializers.UUIDField()
-        serializer.fields["is_default"] = serializers.BooleanField(required=False, default=False)
+        serializer = ProjectSiteStoreCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         store = Store.objects.filter(
             pk=serializer.validated_data["store"], is_active=True,
@@ -388,7 +391,9 @@ class MaterialRequestReturnView(APIView):
         row = SiteMaterialRequest.objects.select_related("site", "store").filter(
             pk=pk, site__in=_site_queryset(request.user)
         ).first()
-        if row is None or not _can_write_site(row.site, request.user):
+        if row is None or not (
+            _can_write_site(row.site, request.user) or _can_store(request.user, row.store)
+        ):
             return Response(status=404)
         serializer = MaterialReturnCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
