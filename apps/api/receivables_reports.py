@@ -7,7 +7,6 @@ from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 
-from django.db.models import Prefetch
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -51,7 +50,7 @@ def _allocated_by_document(allocations):
     return totals
 
 
-def _report(kind, as_of, contact_id=None):
+def _report(kind, as_of):
     is_receivable = kind == "receivables"
     document_model = SalesInvoice if is_receivable else PurchaseBill
     contact_field = "customer" if is_receivable else "supplier"
@@ -61,9 +60,6 @@ def _report(kind, as_of, contact_id=None):
         status=document_model.Status.POSTED,
         document_date__lte=as_of,
     ).select_related(contact_field).prefetch_related("lines")
-    if contact_id:
-        documents = documents.filter(**{f"{contact_field}_id": contact_id})
-
     allocations = PaymentAllocation.objects.filter(
         **{f"{allocation_field}__in": documents},
         payment__status=Payment.Status.POSTED,
