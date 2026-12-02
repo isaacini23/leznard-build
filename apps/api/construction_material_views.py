@@ -1,4 +1,6 @@
 """HTTP API for project-site material requests, fulfilments and returns."""
+from decimal import Decimal
+
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from rest_framework import serializers, status
@@ -6,7 +8,6 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.access.drf import require
 from apps.access.services import has_permission
 from apps.construction.material_models import (
     ProjectSiteStore, SiteMaterialFulfilment, SiteMaterialRequest,
@@ -76,7 +77,7 @@ def _run(call):
 class MaterialRequestLineInputSerializer(serializers.Serializer):
     item = serializers.UUIDField()
     boq_item = serializers.UUIDField(required=False, allow_null=True)
-    requested_quantity = serializers.DecimalField(max_digits=20, decimal_places=6, min_value=0.000001)
+    requested_quantity = serializers.DecimalField(max_digits=20, decimal_places=6, min_value=Decimal("0.000001"))
 
 
 class MaterialRequestCreateSerializer(serializers.Serializer):
@@ -124,7 +125,7 @@ class MaterialRequestReadSerializer(serializers.ModelSerializer):
 
 class MaterialApprovalLineSerializer(serializers.Serializer):
     id = serializers.UUIDField()
-    approved_quantity = serializers.DecimalField(max_digits=20, decimal_places=6, min_value=0)
+    approved_quantity = serializers.DecimalField(max_digits=20, decimal_places=6, min_value=Decimal("0"))
 
 
 class MaterialApprovalSerializer(serializers.Serializer):
@@ -389,9 +390,7 @@ class MaterialRequestReturnView(APIView):
     def post(self, request, pk):
         if not _has(request.user, "construction.material_return.create"):
             return Response(status=403)
-        row = SiteMaterialRequest.objects.select_related("site", "store").filter(
-            pk=pk, site__in=_site_queryset(request.user)
-        ).first()
+        row = SiteMaterialRequest.objects.select_related("site", "store").filter(pk=pk).first()
         if row is None or not (
             _can_write_site(row.site, request.user) or _can_store(request.user, row.store)
         ):
