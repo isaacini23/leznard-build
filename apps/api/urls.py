@@ -123,6 +123,7 @@ urlpatterns = [
     path("projects/<uuid:project_id>/sites/", construction_site_views.ProjectSitesView.as_view()),
     path("project-sites/<uuid:site_id>/stores/", construction_material_views.ProjectSiteStoresView.as_view()),
     path("project-sites/<uuid:site_id>/material-requests/", construction_material_views.SiteMaterialRequestListCreateView.as_view()),
+    path("material-requests/", construction_material_views.MaterialRequestQueueView.as_view()),
     path("material-requests/<uuid:pk>/", construction_material_views.MaterialRequestDetailView.as_view()),
     path("material-requests/<uuid:pk>/submit/", construction_material_views.MaterialRequestSubmitView.as_view()),
     path("material-requests/<uuid:pk>/approve/", construction_material_views.MaterialRequestApproveView.as_view()),
