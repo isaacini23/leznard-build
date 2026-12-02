@@ -2,7 +2,11 @@ from datetime import date
 
 import pytest
 
+from apps.accounting.models import Account
+from apps.accounting.services import create_default_chart_of_accounts
 from apps.core.tenancy import organization_context
+from apps.organizations.models import Organization
+from apps.payments.models import Payment
 from apps.sales.models import SalesInvoice
 from tests.test_properties import call, make_contact, register
 
@@ -24,7 +28,7 @@ def _make_invoice(organization_id, customer_id, number, state=SalesInvoice.Statu
 def test_sales_invoice_pagination_navigation_filtering_and_tenant_isolation():
     client_a, org_a = register("pagination-a@example.com", "Pagination A")
     client_b, org_b = register("pagination-b@example.com", "Pagination B")
-    customer_a = make_contact(client_a, org_a, "Customer A")
+    customer_a = make_contact(client_a, org_a, "Customer A", "customer")
     customer_b = make_contact(client_b, org_b, "Customer B")
 
     for index in range(27):
@@ -61,6 +65,27 @@ def test_sales_invoice_pagination_navigation_filtering_and_tenant_isolation():
     capped = call(client_a, "get", "/api/v1/sales-invoices/?page_size=101", org_a)
     assert capped.status_code == 200
     assert len(capped.json()["results"]) == 27
+
+
+    with organization_context(org_a):
+        organization = Organization.objects.get(pk=org_a)
+        create_default_chart_of_accounts(organization)
+        bank_account = Account.objects.get(account_type=Account.AccountType.BANK)
+        payment = Payment.objects.create(
+            payment_type=Payment.Type.CUSTOMER_RECEIPT,
+            payment_date=date(2026, 1, 15),
+            contact_id=customer_a["id"],
+            account=bank_account,
+            amount="100.00",
+            currency="NGN",
+        )
+    allocations = call(
+        client_a, "get", f"/api/v1/payments/{payment.pk}/allocations/", org_a
+    )
+    assert allocations.status_code == 200, allocations.content
+    assert allocations.json() == {
+        "count": 0, "next": None, "previous": None, "results": []
+    }
 
     # The active organization context still scopes the underlying queryset before pagination.
     assert all("PAGE-B-ONLY" not in row["number"] for row in payload["results"])
