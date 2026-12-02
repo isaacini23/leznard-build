@@ -54,7 +54,7 @@ No implicit packaging conversion is made. In particular, no assumption is made t
 | GET, POST | /stores/{store_id}/access/ | store_access.view / store_access.manage |
 | PATCH, DELETE | /store-access/{id}/ | store_access.manage |
 
-Store types are central, project_site, transit and other. This batch deliberately does not add a foreign key to the construction Project model. A project-site store can be classified now and linked to a structured project site in a later batch.
+Store types are central, project_site, transit and other. Project-site stores can be linked to a structured construction ProjectSite through the construction materials workflow; each store can be assigned to one site, and a site can have multiple stores.
 
 Store locations represent shelves, racks, bins or other internal positions. Location codes are unique within a store. The store ID is supplied by the nested URL, not the request body. Store access creation similarly supplies the user ID and access flags; the store is taken from the URL.
 
@@ -109,3 +109,8 @@ Quantities in this batch are stored in the inventory item's base unit. Automatic
 | POST | /stock-counts/{id}/post/ | stock.movement.manage |
 
 A stock count snapshots the system quantity for each item when the count is created. Posting rejects stale counts if stock changed after the snapshot. Count variances are posted as ordinary, reasoned adjustment movements through the same ledger and stock-availability controls. A count with no variance can be posted without creating an adjustment movement. Posted counts and their lines are not editable through the API.
+
+
+## Construction site material requests
+
+The follow-up construction workflow now links project-site stores to sites and supports approved material requests, posted stock issues, and posted return receipts. See [Construction Materials API](construction-materials.md) for the request lifecycle, role permissions, quantity definitions and endpoint examples. This integration records physical quantities and BOQ attribution; it does not yet add inventory valuation or accounting journals.

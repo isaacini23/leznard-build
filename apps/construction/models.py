@@ -600,3 +600,7 @@ from .engineering_models import (  # noqa: E402,F401
     EngineeringLocation, RoadAlignment, RoadSection, UnitOfMeasure,
     WorkBreakdownItem, WorkPackage,
 )
+
+
+# Register the construction material workflow models with Django.
+from . import material_models  # noqa: E402,F401

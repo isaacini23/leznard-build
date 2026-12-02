@@ -99,3 +99,8 @@ Engineering structures extend the existing project, site and BOQ records. They a
 - `PATCH /api/v1/units-of-measure/{id}/`, `PATCH /api/v1/road-alignments/{id}/`, `PATCH /api/v1/road-sections/{id}/` and `PATCH /api/v1/engineering-locations/{id}/` update the respective records.
 
 Permissions: `construction.engineering.structure.view` is granted to Manager, Accountant and Auditor; `construction.engineering.structure.manage` is granted to Manager. These permissions do not grant accounting or payment capabilities. All records inherit the tenant model and PostgreSQL RLS registration automatically discovers the new tables.
+
+
+## Construction materials and site stores
+
+Project-site material requests, approvals, posted stock issues and returns are documented in [Construction Materials API](construction-materials.md). The workflow reuses the inventory stock ledger and records quantities against a project site and optional BOQ item; it does not yet create accounting costs or journal entries.
