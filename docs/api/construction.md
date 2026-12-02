@@ -84,3 +84,8 @@ Permissions: `construction.site.view` reads sites, `construction.site.view_all` 
 Permissions: `construction.diary.view` reads diaries; `construction.diary.view_all` grants organisation-wide read visibility; `construction.diary.prepare` creates and edits draft reports and entries; `construction.diary.submit` submits; `construction.diary.approve` approves; and `construction.diary.correct` requests/applies/rejects audited corrections. Manager has all permissions. Accountant and Auditor have read-only access. Site Manager can prepare and submit reports only for assigned sites and cannot approve or correct reports. All endpoints require authentication and enforce tenant and assigned-site scoping.
 
 Safety notes and incidents are recorded as diary observations only. This batch does not add a separate safety incident workflow, workforce/payroll module, equipment allocation, scheduling, stock movements, or accounting integrations.
+
+
+## Construction materials and site stores
+
+Project-site material requests, approvals, posted stock issues and returns are documented in [Construction Materials API](construction-materials.md). The workflow reuses the inventory stock ledger and records quantities against a project site and optional BOQ item; it does not yet create accounting costs or journal entries.
