@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.access.drf import require
+from apps.api.pagination import paginate_data
 from apps.accounting.models import Account, JournalEntry, JournalLine
 from apps.accounting.reports import (
     balance_sheet, cash_flow_statement, comparative_balance_sheet,
@@ -152,7 +153,7 @@ class JournalListCreateView(APIView):
                 entries = entries.filter(entry_date__lte=_date(end, "end"))
         except ValidationError as exc:
             return _error(exc)
-        return Response([_journal_payload(entry) for entry in entries[:200]])
+        return paginate_data(request, entries, _journal_payload)
 
     def post(self, request):
         from apps.access.services import has_permission
