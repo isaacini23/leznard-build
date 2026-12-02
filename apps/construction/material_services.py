@@ -100,9 +100,11 @@ def create_material_request(
             item = InventoryItem.objects.filter(pk=row["item"], is_active=True).first()
             if item is None:
                 raise ValidationError({"item": "Every requested item must be active and belong to this organization."})
-            if item.pk in seen:
-                raise ValidationError({"lines": "An item may appear only once in a material request."})
-            seen.add(item.pk)
+            boq_item = row.get("boq_item")
+            line_key = (item.pk, boq_item.pk if boq_item else None)
+            if line_key in seen:
+                raise ValidationError({"lines": "A material and BOQ item combination may appear only once in a request."})
+            seen.add(line_key)
             SiteMaterialRequestLine.objects.create(
                 request=request,
                 item=item,
