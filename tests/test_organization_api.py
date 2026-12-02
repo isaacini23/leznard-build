@@ -159,7 +159,7 @@ def test_member_manager_cannot_assign_a_role_with_more_permissions_than_their_ow
 
     manager_client = Client()
     manager_client.force_login(manager)
-    employee_client = staff_client(organization_id, "Employee", "target@example.com")
+    staff_client(organization_id, "Employee", "target@example.com")
     target = User.objects.get(email="target@example.com")
     membership = Membership.objects.get(user=target, organization_id=organization_id)
     admin_role = call(owner, "get", "/api/v1/roles/", organization_id).json()
