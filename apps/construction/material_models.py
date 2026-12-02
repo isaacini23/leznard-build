@@ -87,6 +87,11 @@ class SiteMaterialRequest(_MaterialTenantModel):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="site_material_requests_created"
     )
     status = models.CharField(max_length=24, choices=Status.choices, default=Status.DRAFT)
+    submitted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="site_material_requests_submitted",
+    )
+    submitted_at = models.DateTimeField(null=True, blank=True)
     approved_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
         related_name="site_material_requests_approved",
@@ -122,7 +127,11 @@ class SiteMaterialRequest(_MaterialTenantModel):
                 raise ValidationError({"store": "The selected store is not linked to this project site."})
         if self.required_date and self.request_date and self.required_date < self.request_date:
             raise ValidationError({"required_date": "The required date cannot be before the request date."})
-        if self.status == self.Status.APPROVED and (not self.approved_by_id or not self.approved_at):
+        if self.status != self.Status.DRAFT and (not self.submitted_by_id or not self.submitted_at):
+            raise ValidationError({"status": "Submitted requests must record who submitted them and when."})
+        if self.status in (
+            self.Status.APPROVED, self.Status.PARTIALLY_FULFILLED, self.Status.FULFILLED
+        ) and (not self.approved_by_id or not self.approved_at):
             raise ValidationError({"status": "Approved requests must record who approved them and when."})
         if self.status == self.Status.REJECTED and (not self.rejected_by_id or not self.rejected_at):
             raise ValidationError({"status": "Rejected requests must record who rejected them and when."})
