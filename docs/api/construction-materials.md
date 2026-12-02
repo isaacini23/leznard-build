@@ -39,7 +39,9 @@ Endpoints:
 - `POST /api/v1/material-requests/{id}/submit/` — submit a draft request.
 - `POST /api/v1/material-requests/{id}/approve/` — approve a submitted request.
 - `POST /api/v1/material-requests/{id}/reject/` — reject a submitted request.
+- `GET /api/v1/material-requests/{id}/fulfil/` — list posted fulfilment history.
 - `POST /api/v1/material-requests/{id}/fulfil/` — issue approved materials.
+- `GET /api/v1/material-requests/{id}/returns/` — list posted return history.
 - `POST /api/v1/material-requests/{id}/returns/` — receive returned materials.
 
 Create request example:
