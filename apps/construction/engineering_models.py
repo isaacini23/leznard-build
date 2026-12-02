@@ -266,6 +266,16 @@ class EngineeringLocation(_Validated):
                     raise ValidationError({"parent": "Location parent relationships cannot contain a cycle."})
                 seen.add(ancestor.pk)
                 ancestor = ancestor.parent
+        if self.alignment_id and self.alignment.site_id and self.site_id and self.alignment.site_id != self.site_id:
+            raise ValidationError({"site": "The location site must match the alignment site."})
+        if self.alignment_id and self.start_chainage_m is not None and (
+            self.start_chainage_m < self.alignment.start_chainage_m
+            or self.end_chainage_m is None
+            or self.end_chainage_m > self.alignment.end_chainage_m
+        ):
+            raise ValidationError({"start_chainage_m": "Location chainage must be within the selected alignment."})
+        if self.parent_id and self.parent.site_id and self.site_id and self.parent.site_id != self.site_id:
+            raise ValidationError({"site": "A child location must remain within its parent site."})
         if self.road_section_id:
             if self.alignment_id and self.alignment_id != self.road_section.alignment_id:
                 raise ValidationError({"alignment": "The road section must belong to the selected alignment."})

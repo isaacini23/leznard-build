@@ -28,7 +28,10 @@ def remove_engineering_structure_permissions(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    dependencies = [("access", "0007_construction_site_diary_permissions")]
+    dependencies = [
+        ("access", "0007_construction_site_diary_permissions"),
+        ("construction", "0005_engineering_project_structure"),
+    ]
     operations = [
         migrations.RunPython(add_engineering_structure_permissions, remove_engineering_structure_permissions),
     ]

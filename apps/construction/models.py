@@ -227,6 +227,8 @@ class BillItem(_Validated):
             raise ValidationError({"quantity_done": "Work done cannot be more than the quantity in the bill."})
         if self.unit_of_measure_id:
             _same_company(self, "unit_of_measure", self.unit_of_measure)
+            if not self.unit_of_measure.is_active:
+                raise ValidationError({"unit_of_measure": "Select an active unit of measure."})
             if self.unit_of_measure.code != self.unit.strip().upper():
                 raise ValidationError({"unit_of_measure": "The controlled unit code must match the BOQ unit field."})
         for field in ("work_breakdown_item", "work_package"):
@@ -235,6 +237,9 @@ class BillItem(_Validated):
                 _same_company(self, field, related)
                 if related.project_id != self.project_id:
                     raise ValidationError({field: "This engineering record must belong to the same project."})
+        if self.work_package_id and self.work_breakdown_item_id and self.work_package.wbs_item_id:
+            if self.work_package.wbs_item_id != self.work_breakdown_item_id:
+                raise ValidationError({"work_breakdown_item": "The BOQ WBS item must match the work package WBS item."})
 
 
 class Valuation(_Validated):
