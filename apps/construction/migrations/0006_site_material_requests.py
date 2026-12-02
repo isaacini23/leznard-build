@@ -32,10 +32,6 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name="projectsitestore",
-            constraint=models.UniqueConstraint(fields=("site", "store"), name="construction_site_store_uniq"),
-        ),
-        migrations.AddConstraint(
-            model_name="projectsitestore",
             constraint=models.UniqueConstraint(condition=models.Q(("is_default", True), ("is_active", True)), fields=("site",), name="construction_site_one_default_store"),
         ),
         migrations.CreateModel(
