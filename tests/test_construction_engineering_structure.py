@@ -48,8 +48,8 @@ def test_building_project_can_use_wbs_packages_units_and_boq_without_road_alignm
         "work_breakdown_item": child.json()["id"], "work_package": package.json()["id"],
     })
     assert boq.status_code == 201, boq.content
-    assert boq.json()["work_package"] == package.json()["id"]
-    assert boq.json()["unit_of_measure"] == unit.json()["id"]
+    assert boq.json()[0]["work_package"] == package.json()["id"]
+    assert boq.json()[0]["unit_of_measure"] == unit.json()["id"]
     assert call(client, "get", f"/api/v1/projects/{project['id']}/road-alignments/", org).json() == []
 
 
@@ -134,5 +134,5 @@ def test_engineering_structure_is_tenant_scoped_and_permissions_are_separate_fro
     from apps.accounts.models import User
     staff_client(org_b, "Accountant", "engineering-accountant@example.com")
     user = User.objects.get(email="engineering-accountant@example.com")
-    assert has_permission(user, "construction.engineering.structure.view", organization_id=org_b.pk)
+    assert has_permission(user, "construction.engineering.structure.view", organization_id=org_b)
     assert not has_permission(user, "construction.engineering.structure.manage", organization_id=org_b.pk)
