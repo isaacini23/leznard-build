@@ -27,43 +27,50 @@ def _payment_status(document, paid):
     return "partially_paid"
 
 
+class _CompanyAccountField(serializers.PrimaryKeyRelatedField):
+    """An account of one category belonging to the active company.
+
+    The company is read from the serializer context when a value is validated. Nested line
+    serializers are created before they are attached to their parent, so their context is not
+    available in __init__; resolving the queryset lazily is what makes valid accounts selectable."""
+
+    def __init__(self, *, category, **kwargs):
+        self.category = category
+        kwargs.setdefault("queryset", Account.objects.none())
+        super().__init__(**kwargs)
+
+    def get_queryset(self):
+        org_id = self.context.get("organization_id")
+        if not org_id:
+            return Account.unscoped.none()
+        return Account.unscoped.filter(organization_id=org_id, category=self.category, is_active=True)
+
+
 class SalesInvoiceLineSerializer(serializers.ModelSerializer):
-    revenue_account = serializers.PrimaryKeyRelatedField(queryset=Account.objects.none())
-    tax_account = serializers.PrimaryKeyRelatedField(queryset=Account.objects.none(), required=False, allow_null=True)
+    revenue_account = _CompanyAccountField(category=Account.Category.INCOME)
+    tax_account = _CompanyAccountField(category=Account.Category.LIABILITY, required=False, allow_null=True)
 
     class Meta:
         model = SalesInvoiceLine
         fields = ("id", "description", "quantity", "unit_price", "discount_amount", "tax_amount", "revenue_account", "tax_account", "net_amount")
         read_only_fields = ("id", "net_amount")
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        org_id = self.context.get("organization_id")
-        if org_id:
-            self.fields["revenue_account"].queryset = Account.unscoped.filter(organization_id=org_id, category=Account.Category.INCOME, is_active=True)
-            self.fields["tax_account"].queryset = Account.unscoped.filter(organization_id=org_id, category=Account.Category.LIABILITY, is_active=True)
 
 
 class PurchaseBillLineSerializer(serializers.ModelSerializer):
-    expense_account = serializers.PrimaryKeyRelatedField(queryset=Account.objects.none())
-    tax_account = serializers.PrimaryKeyRelatedField(queryset=Account.objects.none(), required=False, allow_null=True)
+    expense_account = _CompanyAccountField(category=Account.Category.EXPENSE)
+    tax_account = _CompanyAccountField(category=Account.Category.ASSET, required=False, allow_null=True)
 
     class Meta:
         model = PurchaseBillLine
         fields = ("id", "description", "quantity", "unit_price", "discount_amount", "tax_amount", "expense_account", "tax_account", "net_amount")
         read_only_fields = ("id", "net_amount")
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        org_id = self.context.get("organization_id")
-        if org_id:
-            self.fields["expense_account"].queryset = Account.unscoped.filter(organization_id=org_id, category=Account.Category.EXPENSE, is_active=True)
-            self.fields["tax_account"].queryset = Account.unscoped.filter(organization_id=org_id, category=Account.Category.ASSET, is_active=True)
 
 
 class SalesInvoiceSerializer(serializers.ModelSerializer):
     customer = serializers.PrimaryKeyRelatedField(queryset=Contact.objects.none())
-    lines = SalesInvoiceLineSerializer(many=True)
+    lines = SalesInvoiceLineSerializer(many=True, allow_empty=False)
     subtotal = serializers.DecimalField(max_digits=20, decimal_places=4, read_only=True)
     tax_total = serializers.DecimalField(max_digits=20, decimal_places=4, read_only=True)
     total = serializers.DecimalField(max_digits=20, decimal_places=4, read_only=True)
@@ -112,7 +119,7 @@ class SalesInvoiceSerializer(serializers.ModelSerializer):
 
 class PurchaseBillSerializer(serializers.ModelSerializer):
     supplier = serializers.PrimaryKeyRelatedField(queryset=Contact.objects.none())
-    lines = PurchaseBillLineSerializer(many=True)
+    lines = PurchaseBillLineSerializer(many=True, allow_empty=False)
     subtotal = serializers.DecimalField(max_digits=20, decimal_places=4, read_only=True)
     tax_total = serializers.DecimalField(max_digits=20, decimal_places=4, read_only=True)
     total = serializers.DecimalField(max_digits=20, decimal_places=4, read_only=True)

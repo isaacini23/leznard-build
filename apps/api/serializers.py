@@ -58,7 +58,7 @@ class AcceptAccountantInvitationSerializer(serializers.Serializer):
     )
 
     def validate_approved_permissions(self, value):
-        unknown = sorted(set(value) - set(PERMISSIONS))
+        unknown = sorted(set(value) - set(ACCOUNTANT_GRANTABLE_PERMISSIONS))
         if unknown:
             raise serializers.ValidationError(
                 f"Unsupported permission codes: {', '.join(unknown)}"

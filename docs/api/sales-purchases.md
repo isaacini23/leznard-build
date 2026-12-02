@@ -10,7 +10,7 @@ All endpoints require an authenticated session and an active organization select
 - `PATCH /api/v1/sales-invoices/{id}/` — update a draft invoice.
 - `POST /api/v1/sales-invoices/{id}/post/` — post the invoice to the general ledger.
 
-Each line contains `description`, `quantity`, `unit_price`, optional `discount_amount` and `tax_amount`, `revenue_account`, and (when tax is charged) `tax_account`.
+A document needs at least one line (an empty `lines` list is a 400, on create and on update). Each line contains `description`, `quantity`, `unit_price`, optional `discount_amount` and `tax_amount`, `revenue_account`, and (when tax is charged) `tax_account`.
 
 ## Purchase bills
 
