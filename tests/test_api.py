@@ -2,8 +2,6 @@ import pytest
 
 pytestmark = pytest.mark.django_db
 
-import pytest
-
 from apps.access.models import Role, RoleAssignment
 from apps.access.services import create_default_roles
 from apps.core.tenancy import organization_context
@@ -31,7 +29,8 @@ def test_register_creates_company_roles_and_administrator(client):
     assert org.name == "Acme Homes"
     assert org.base_currency == "NGN"
     with organization_context(org.id):
-        assert Role.objects.count() == 7
+        assert Role.objects.count() == 8
+        assert Role.objects.filter(name="Store Keeper").exists()
         assert RoleAssignment.objects.get(user=user).role.name == "Administrator"
 
 
@@ -71,7 +70,9 @@ def test_administrator_can_list_roles(client):
     org_id = str(User.objects.get(email="owner@example.com").memberships.get().organization_id)
     response = client.get("/api/v1/roles/", HTTP_X_ORGANIZATION_ID=org_id)
     assert response.status_code == 200
-    assert len(response.json()) == 7
+    roles = response.json()
+    assert len(roles) == 8
+    assert any(role["name"] == "Store Keeper" for role in roles)
 
 
 def test_user_without_permission_gets_403(client, org_a):
