@@ -1,7 +1,5 @@
-from rest_framework.pagination import PageNumberPagination
+from apps.api.pagination import StandardPagination
 
 
-class ContactPagination(PageNumberPagination):
-    page_size = 25
-    page_size_query_param = "page_size"
-    max_page_size = 100
+class ContactPagination(StandardPagination):
+    """Contacts use the shared API pagination defaults and response envelope."""
