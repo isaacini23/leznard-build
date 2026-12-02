@@ -10,6 +10,7 @@ from apps.access.services import has_permission
 from apps.core.tenancy import get_current_org_id
 from apps.contacts.models import ContactRole
 from apps.sales.models import SalesInvoice
+from apps.api.pagination import paginate_queryset
 
 from .models import Payment, PaymentAllocation
 from .serializers import PaymentSerializer
@@ -70,11 +71,10 @@ class PaymentListCreateView(APIView):
             queryset = queryset.filter(payment_type=payment_type)
         if state:
             queryset = queryset.filter(status=state)
-        data = PaymentSerializer(
-            queryset.order_by("-payment_date", "-created_at"), many=True,
-            context={"organization_id": get_current_org_id()},
-        ).data
-        return Response(data)
+        return paginate_queryset(
+            request, queryset.order_by("-payment_date", "-created_at"),
+            PaymentSerializer, context={"organization_id": get_current_org_id()},
+        )
 
     def post(self, request):
         can_manage_all = has_permission(
