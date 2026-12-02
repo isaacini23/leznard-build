@@ -9,7 +9,7 @@ from apps.construction.material_models import (
 )
 from apps.construction.models import BillItem
 from apps.core.tenancy import organization_context
-from apps.inventory.models import InventoryItem, Store, StoreUserAccess, UnitOfMeasure
+from apps.inventory.models import InventoryItem, StockMovement, Store, StoreUserAccess, UnitOfMeasure
 from apps.inventory.stock_services import (
     create_stock_movement, post_stock_movement, stock_balance,
 )
@@ -177,6 +177,7 @@ def test_material_fulfilment_cannot_exceed_approved_quantity_or_available_stock(
     assert insufficient.status_code == 400
     with organization_context(org_id):
         assert SiteMaterialFulfilment.objects.filter(request_id=second_request["id"]).count() == 0
+        assert not StockMovement.objects.filter(idempotency_key="mat-fulfil:limit-insufficient-stock").exists()
         assert stock_balance(item, store) == Decimal("25.000000")
 
 
