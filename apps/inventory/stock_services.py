@@ -226,7 +226,7 @@ def post_stock_count(stock_count, *, posted_by):
                 reference=locked.reference, reason="Stock count variance",
                 lines=adjustments,
             )
-            post_stock_movement(movement, posted_by=posted_by)
+            movement = post_stock_movement(movement, posted_by=posted_by)
         locked.status = StockCount.Status.POSTED
         locked.posted_by = posted_by
         locked.posted_at = timezone.now()
