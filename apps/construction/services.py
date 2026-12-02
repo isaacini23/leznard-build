@@ -387,6 +387,12 @@ def _item_fields(data, *, partial=False):
     for key in ("section", "item_no", "description", "unit"):
         if key in data:
             fields[key] = str(data[key]).strip()
+    for key in ("unit_of_measure_id", "work_breakdown_item_id", "work_package_id"):
+        if key in data and data[key] not in (None, ""):
+            try:
+                fields[key] = uuid.UUID(str(data[key]))
+            except (TypeError, ValueError):
+                raise ValidationError({key.removesuffix("_id"): "Select a valid engineering record."})
     for key, places in (("quantity", "0.001"), ("rate", "0.01")):
         if key in data:
             try:

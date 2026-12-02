@@ -1,0 +1,283 @@
+"""Optional engineering structure layered onto existing construction projects."""
+from decimal import Decimal
+import re
+
+from django.core.exceptions import ValidationError
+from django.db import models
+from django.db.models import Q
+
+from .models import _Validated, _same_company, Project, ProjectSite
+
+
+class UnitOfMeasure(_Validated):
+    """Tenant-controlled unit catalogue; legacy BOQ unit text remains supported."""
+
+    class Dimension(models.TextChoices):
+        LENGTH = "length", "Length"
+        AREA = "area", "Area"
+        VOLUME = "volume", "Volume"
+        MASS = "mass", "Mass"
+        COUNT = "count", "Count"
+        TIME = "time", "Time"
+        OTHER = "other", "Other"
+
+    code = models.CharField(max_length=20)
+    name = models.CharField(max_length=80)
+    dimension = models.CharField(max_length=12, choices=Dimension.choices, default=Dimension.OTHER)
+    decimal_places = models.PositiveSmallIntegerField(default=3)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["dimension", "code"]
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "code"], name="construction_uom_code_org"),
+            models.CheckConstraint(condition=Q(decimal_places__lte=6), name="construction_uom_precision_max_6"),
+        ]
+
+    def clean(self):
+        super().clean()
+        self.code = (self.code or "").strip().upper()
+        self.name = (self.name or "").strip()
+        if not self.code or not re.fullmatch(r"[A-Z0-9][A-Z0-9._/-]{0,19}", self.code):
+            raise ValidationError({"code": "Use a short uppercase unit code (letters, numbers, . _ / -)."})
+        if not self.name:
+            raise ValidationError({"name": "A unit name is required."})
+
+
+class WorkBreakdownItem(_Validated):
+    """Hierarchical project WBS node; independent of whether the project is a road or building."""
+
+    project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="work_breakdown_items")
+    parent = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True, related_name="children")
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    sequence = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["sequence", "code"]
+        constraints = [
+            models.UniqueConstraint(fields=["project", "code"], name="construction_wbs_code_project"),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.project_id:
+            _same_company(self, "project", self.project)
+        if self.parent_id:
+            _same_company(self, "parent", self.parent)
+            if self.parent.project_id != self.project_id:
+                raise ValidationError({"parent": "The parent WBS item must belong to the same project."})
+            if self.pk and self.parent_id == self.pk:
+                raise ValidationError({"parent": "A WBS item cannot be its own parent."})
+            ancestor = self.parent
+            seen = set()
+            while ancestor is not None:
+                if ancestor.pk == self.pk or ancestor.pk in seen:
+                    raise ValidationError({"parent": "WBS parent relationships cannot contain a cycle."})
+                seen.add(ancestor.pk)
+                ancestor = ancestor.parent
+
+
+class WorkPackage(_Validated):
+    """Executable package of work linked to a project, optional site/WBS and BOQ items."""
+
+    class Status(models.TextChoices):
+        PLANNED = "planned", "Planned"
+        ACTIVE = "active", "Active"
+        ON_HOLD = "on_hold", "On hold"
+        COMPLETED = "completed", "Completed"
+        CANCELLED = "cancelled", "Cancelled"
+
+    project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="work_packages")
+    site = models.ForeignKey(ProjectSite, on_delete=models.PROTECT, null=True, blank=True, related_name="work_packages")
+    wbs_item = models.ForeignKey(WorkBreakdownItem, on_delete=models.PROTECT, null=True, blank=True, related_name="work_packages")
+    parent = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True, related_name="children")
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PLANNED)
+    start_date = models.DateField(null=True, blank=True)
+    end_date = models.DateField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["code"]
+        constraints = [models.UniqueConstraint(fields=["project", "code"], name="construction_package_code_project")]
+
+    def clean(self):
+        super().clean()
+        if self.project_id:
+            _same_company(self, "project", self.project)
+        for field in ("site", "wbs_item", "parent"):
+            related = getattr(self, field, None)
+            if related is not None:
+                _same_company(self, field, related)
+                if related.project_id != self.project_id:
+                    raise ValidationError({field: "This record must belong to the same project."})
+        if self.parent_id:
+            if self.pk and self.parent_id == self.pk:
+                raise ValidationError({"parent": "A work package cannot be its own parent."})
+            ancestor, seen = self.parent, set()
+            while ancestor is not None:
+                if ancestor.pk == self.pk or ancestor.pk in seen:
+                    raise ValidationError({"parent": "Work package parent relationships cannot contain a cycle."})
+                seen.add(ancestor.pk)
+                ancestor = ancestor.parent
+        if self.start_date and self.end_date and self.end_date < self.start_date:
+            raise ValidationError({"end_date": "The end date cannot be before the start date."})
+
+
+class RoadAlignment(_Validated):
+    """Optional horizontal road corridor reference; chainage values are metres from project datum."""
+
+    project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="road_alignments")
+    site = models.ForeignKey(ProjectSite, on_delete=models.PROTECT, null=True, blank=True, related_name="road_alignments")
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    start_chainage_m = models.DecimalField(max_digits=14, decimal_places=3, default=Decimal("0"))
+    end_chainage_m = models.DecimalField(max_digits=14, decimal_places=3)
+    description = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["code"]
+        constraints = [
+            models.UniqueConstraint(fields=["project", "code"], name="construction_alignment_code_project"),
+            models.CheckConstraint(condition=Q(start_chainage_m__gte=0), name="construction_alignment_start_nonnegative"),
+            models.CheckConstraint(condition=Q(end_chainage_m__gt=models.F("start_chainage_m")), name="construction_alignment_range_positive"),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.project_id:
+            _same_company(self, "project", self.project)
+        if self.site_id:
+            _same_company(self, "site", self.site)
+            if self.site.project_id != self.project_id:
+                raise ValidationError({"site": "The alignment site must belong to the same project."})
+        if self.start_chainage_m is not None and self.end_chainage_m is not None:
+            if self.start_chainage_m < 0 or self.end_chainage_m <= self.start_chainage_m:
+                raise ValidationError({"end_chainage_m": "End chainage must be greater than a non-negative start chainage."})
+
+
+def _station_to_metres(value):
+    if not value:
+        return None
+    match = re.fullmatch(r"(\d+)\+(\d{1,3}(?:\.\d{1,3})?)", value.strip())
+    if not match:
+        raise ValidationError("Use station notation such as 12+345 or 12+345.250.")
+    return Decimal(match.group(1)) * Decimal("1000") + Decimal(match.group(2))
+
+
+class RoadSection(_Validated):
+    """A non-overlapping chainage interval on an existing road alignment."""
+
+    alignment = models.ForeignKey(RoadAlignment, on_delete=models.PROTECT, related_name="sections")
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    start_chainage_m = models.DecimalField(max_digits=14, decimal_places=3)
+    end_chainage_m = models.DecimalField(max_digits=14, decimal_places=3)
+    start_station = models.CharField(max_length=30, blank=True)
+    end_station = models.CharField(max_length=30, blank=True)
+    description = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["start_chainage_m", "code"]
+        constraints = [
+            models.UniqueConstraint(fields=["alignment", "code"], name="construction_road_section_code"),
+            models.CheckConstraint(condition=Q(start_chainage_m__gte=0), name="construction_section_start_nonnegative"),
+            models.CheckConstraint(condition=Q(end_chainage_m__gt=models.F("start_chainage_m")), name="construction_section_range_positive"),
+        ]
+
+    @property
+    def project_id(self):
+        return self.alignment.project_id
+
+    def clean(self):
+        super().clean()
+        if self.alignment_id:
+            _same_company(self, "alignment", self.alignment)
+            if self.start_chainage_m < self.alignment.start_chainage_m or self.end_chainage_m > self.alignment.end_chainage_m or self.end_chainage_m <= self.start_chainage_m:
+                raise ValidationError({"start_chainage_m": "Section chainage must be a positive range within its alignment."})
+        for field in ("start_station", "end_station"):
+            value = getattr(self, field)
+            if value:
+                metres = _station_to_metres(value)
+                expected = self.start_chainage_m if field == "start_station" else self.end_chainage_m
+                if metres != expected:
+                    raise ValidationError({field: "Station reference must match its chainage value in metres."})
+        if self.alignment_id and self.start_chainage_m is not None and self.end_chainage_m is not None:
+            overlaps = RoadSection.objects.filter(alignment_id=self.alignment_id).exclude(pk=self.pk).filter(
+                start_chainage_m__lt=self.end_chainage_m,
+                end_chainage_m__gt=self.start_chainage_m,
+            )
+            if overlaps.exists():
+                raise ValidationError({"start_chainage_m": "Road sections on one alignment cannot overlap."})
+
+
+class EngineeringLocation(_Validated):
+    """Flexible location hierarchy for building zones/floors/rooms or linear infrastructure locations."""
+
+    class LocationType(models.TextChoices):
+        AREA = "area", "Area"
+        ZONE = "zone", "Zone"
+        BUILDING = "building", "Building"
+        FLOOR = "floor", "Floor"
+        ROOM = "room", "Room"
+        STRUCTURE = "structure", "Structure"
+        ROAD_SECTION = "road_section", "Road section"
+        CHAINAGE_RANGE = "chainage_range", "Chainage range"
+        OTHER = "other", "Other"
+
+    project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="engineering_locations")
+    site = models.ForeignKey(ProjectSite, on_delete=models.PROTECT, null=True, blank=True, related_name="engineering_locations")
+    parent = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True, related_name="children")
+    alignment = models.ForeignKey(RoadAlignment, on_delete=models.PROTECT, null=True, blank=True, related_name="locations")
+    road_section = models.ForeignKey(RoadSection, on_delete=models.PROTECT, null=True, blank=True, related_name="locations")
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    location_type = models.CharField(max_length=20, choices=LocationType.choices, default=LocationType.OTHER)
+    start_chainage_m = models.DecimalField(max_digits=14, decimal_places=3, null=True, blank=True)
+    end_chainage_m = models.DecimalField(max_digits=14, decimal_places=3, null=True, blank=True)
+    description = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["code"]
+        constraints = [models.UniqueConstraint(fields=["project", "code"], name="construction_location_code_project")]
+
+    def clean(self):
+        super().clean()
+        if self.project_id:
+            _same_company(self, "project", self.project)
+        for field in ("site", "parent", "alignment", "road_section"):
+            related = getattr(self, field, None)
+            if related is None:
+                continue
+            _same_company(self, field, related)
+            related_project_id = related.project_id if field != "road_section" else related.alignment.project_id
+            if related_project_id != self.project_id:
+                raise ValidationError({field: "This location reference must belong to the same project."})
+        if self.parent_id:
+            if self.pk and self.parent_id == self.pk:
+                raise ValidationError({"parent": "A location cannot be its own parent."})
+            ancestor, seen = self.parent, set()
+            while ancestor is not None:
+                if ancestor.pk == self.pk or ancestor.pk in seen:
+                    raise ValidationError({"parent": "Location parent relationships cannot contain a cycle."})
+                seen.add(ancestor.pk)
+                ancestor = ancestor.parent
+        if self.road_section_id:
+            if self.alignment_id and self.alignment_id != self.road_section.alignment_id:
+                raise ValidationError({"alignment": "The road section must belong to the selected alignment."})
+            if self.start_chainage_m is not None and (
+                self.start_chainage_m < self.road_section.start_chainage_m
+                or self.end_chainage_m is None
+                or self.end_chainage_m > self.road_section.end_chainage_m
+            ):
+                raise ValidationError({"start_chainage_m": "Location chainage must be within the selected road section."})
+        if (self.start_chainage_m is None) != (self.end_chainage_m is None):
+            raise ValidationError({"end_chainage_m": "Provide both chainage bounds or neither."})
+        if self.start_chainage_m is not None and (
+            self.start_chainage_m < 0 or self.end_chainage_m <= self.start_chainage_m
+        ):
+            raise ValidationError({"end_chainage_m": "End chainage must exceed a non-negative start chainage."})

@@ -415,7 +415,8 @@ class BillItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = BillItem
-        fields = ["id", "section", "item_no", "description", "unit", "quantity", "rate",
+        fields = ["id", "section", "item_no", "description", "unit", "unit_of_measure",
+                  "work_breakdown_item", "work_package", "quantity", "rate",
                   "quantity_done", "amount", "value_done"]
 
 

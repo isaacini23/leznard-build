@@ -186,6 +186,18 @@ class BillItem(_Validated):
     quantity = models.DecimalField(max_digits=14, decimal_places=3)
     rate = models.DecimalField(max_digits=14, decimal_places=2)
     quantity_done = models.DecimalField(max_digits=14, decimal_places=3, default=ZERO)
+    unit_of_measure = models.ForeignKey(
+        "construction.UnitOfMeasure", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="boq_items",
+    )
+    work_breakdown_item = models.ForeignKey(
+        "construction.WorkBreakdownItem", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="boq_items",
+    )
+    work_package = models.ForeignKey(
+        "construction.WorkPackage", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="boq_items",
+    )
 
     class Meta:
         ordering = ["project", "section", "item_no"]
@@ -213,6 +225,16 @@ class BillItem(_Validated):
             _same_company(self, "project", self.project)
         if self.quantity_done > self.quantity:
             raise ValidationError({"quantity_done": "Work done cannot be more than the quantity in the bill."})
+        if self.unit_of_measure_id:
+            _same_company(self, "unit_of_measure", self.unit_of_measure)
+            if self.unit_of_measure.code != self.unit.strip().upper():
+                raise ValidationError({"unit_of_measure": "The controlled unit code must match the BOQ unit field."})
+        for field in ("work_breakdown_item", "work_package"):
+            related = getattr(self, field, None)
+            if related is not None:
+                _same_company(self, field, related)
+                if related.project_id != self.project_id:
+                    raise ValidationError({field: "This engineering record must belong to the same project."})
 
 
 class Valuation(_Validated):
@@ -566,3 +588,10 @@ class SiteDiaryCorrection(_Validated):
             raise ValidationError({
                 "proposed_changes": f"These fields cannot be corrected: {', '.join(sorted(invalid))}."
             })
+
+
+# Register optional engineering models alongside the existing construction domain.
+from .engineering_models import (  # noqa: E402,F401
+    EngineeringLocation, RoadAlignment, RoadSection, UnitOfMeasure,
+    WorkBreakdownItem, WorkPackage,
+)
