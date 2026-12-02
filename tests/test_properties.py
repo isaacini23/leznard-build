@@ -100,7 +100,7 @@ def test_a_company_cannot_see_or_touch_another_companys_records():
     prop = make_property(a, org_a).json()
     unit = call(a, "post", f"/api/v1/properties/{prop['id']}/units/", org_a, {"label": "A1", "unit_type": "flat"}).json()
 
-    assert call(b, "get", "/api/v1/properties/", org_b).json() == []
+    assert call(b, "get", "/api/v1/properties/", org_b).json()["results"] == []
     assert call(b, "get", f"/api/v1/properties/{prop['id']}/", org_b).status_code == 404
     assert call(b, "get", f"/api/v1/units/{unit['id']}/", org_b).status_code == 404
     assert call(b, "patch", f"/api/v1/units/{unit['id']}/", org_b, {"label": "hacked"}).status_code == 404
