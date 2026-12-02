@@ -1,12 +1,14 @@
-from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
 from rest_framework import serializers, status
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.access.drf import require
 from apps.access.models import Role, RoleAssignment
+from apps.access.permissions import ALL
+from apps.access.services import get_permissions
 from apps.core.tenancy import get_current_org_id
 from apps.organizations.models import Membership, Organization
 
@@ -179,6 +181,11 @@ class OrganizationMemberDetailView(APIView):
                 if selected_role is None:
                     raise serializers.ValidationError(
                         {"role_id": "Choose a role belonging to this organization."}
+                    )
+                actor_permissions = get_permissions(request.user, organization_id)
+                if ALL not in actor_permissions and not set(selected_role.permissions).issubset(actor_permissions):
+                    raise PermissionDenied(
+                        "You cannot assign a role with more permissions than your own."
                     )
 
             new_status = values.get("status", membership.status)
