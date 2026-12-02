@@ -8,7 +8,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
-from django.db.models import Q, Sum
+from django.db.models import F, Q, Sum
 from django.utils import timezone
 
 from apps.core.models import TenantModel
@@ -158,8 +158,10 @@ class SiteMaterialRequestLine(_MaterialTenantModel):
         constraints = [
             models.CheckConstraint(condition=Q(requested_quantity__gt=0), name="construction_material_req_qty_gt0"),
             models.CheckConstraint(
-                condition=Q(approved_quantity__isnull=True) | Q(approved_quantity__gte=0),
-                name="construction_material_approved_qty_nonneg",
+                condition=Q(approved_quantity__isnull=True) | (
+                    Q(approved_quantity__gte=0) & Q(approved_quantity__lte=F("requested_quantity"))
+                ),
+                name="construction_material_approved_qty_valid",
             ),
         ]
 
@@ -250,6 +252,10 @@ class SiteMaterialFulfilmentLine(_MaterialTenantModel):
         ordering = ["created_at"]
         constraints = [
             models.CheckConstraint(condition=Q(quantity__gt=0), name="construction_material_fulfil_qty_gt0"),
+            models.UniqueConstraint(
+                fields=["fulfilment", "request_line"],
+                name="construction_material_fulfil_line_uniq",
+            ),
         ]
 
     def clean(self):
@@ -317,6 +323,10 @@ class SiteMaterialReturnLine(_MaterialTenantModel):
         ordering = ["created_at"]
         constraints = [
             models.CheckConstraint(condition=Q(quantity__gt=0), name="construction_material_return_qty_gt0"),
+            models.UniqueConstraint(
+                fields=["material_return", "request_line"],
+                name="construction_material_return_line_uniq",
+            ),
         ]
 
     def clean(self):
