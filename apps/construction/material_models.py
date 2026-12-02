@@ -18,6 +18,19 @@ from apps.core.tenancy import get_current_org_id
 ZERO = Decimal("0")
 
 
+def _validate_active_members(instance, fields):
+    from apps.organizations.models import Membership
+
+    for field in fields:
+        user_id = getattr(instance, f"{field}_id")
+        if user_id and not Membership.objects.filter(
+            user_id=user_id,
+            organization_id=instance.organization_id,
+            status=Membership.Status.ACTIVE,
+        ).exists():
+            raise ValidationError({field: "This user must be an active member of this organization."})
+
+
 class _MaterialTenantModel(TenantModel):
     class Meta:
         abstract = True
@@ -149,6 +162,9 @@ class SiteMaterialRequest(_MaterialTenantModel):
             raise ValidationError({"status": "Approved requests must record who approved them and when."})
         if self.status == self.Status.REJECTED and (not self.rejected_by_id or not self.rejected_at):
             raise ValidationError({"status": "Rejected requests must record who rejected them and when."})
+        _validate_active_members(
+            self, ("requested_by", "submitted_by", "approved_by", "rejected_by")
+        )
 
 
 class SiteMaterialRequestLine(_MaterialTenantModel):
@@ -248,6 +264,7 @@ class SiteMaterialFulfilment(_ImmutableMaterialTenantModel):
                 raise ValidationError({"stock_movement": "The stock movement must belong to this organization."})
             if self.stock_movement.movement_type != "issue" or self.stock_movement.status != "posted":
                 raise ValidationError({"stock_movement": "A fulfilment must reference a posted stock issue."})
+        _validate_active_members(self, ("fulfilled_by",))
 
 
 class SiteMaterialFulfilmentLine(_ImmutableMaterialTenantModel):
@@ -319,6 +336,7 @@ class SiteMaterialReturn(_ImmutableMaterialTenantModel):
                 raise ValidationError({"stock_movement": "The stock movement must belong to this organization."})
             if self.stock_movement.movement_type != "receipt" or self.stock_movement.status != "posted":
                 raise ValidationError({"stock_movement": "A material return must reference a posted stock receipt."})
+        _validate_active_members(self, ("returned_by",))
 
 
 class SiteMaterialReturnLine(_ImmutableMaterialTenantModel):
