@@ -253,6 +253,30 @@ class SiteMaterialRequestListCreateView(APIView):
         return Response(MaterialRequestReadSerializer(created).data, status=201)
 
 
+class MaterialRequestQueueView(APIView):
+    """Store-keeper queue limited to stores the user is assigned to manage."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if not _has(request.user, "construction.material_request.view"):
+            return Response(status=403)
+        stores = Store.objects.all()
+        if not _has(request.user, "inventory.store.manage"):
+            stores = stores.filter(user_access__user=request.user, user_access__can_view=True)
+        rows = SiteMaterialRequest.objects.filter(
+            store__in=stores,
+            status__in=[
+                SiteMaterialRequest.Status.SUBMITTED,
+                SiteMaterialRequest.Status.APPROVED,
+                SiteMaterialRequest.Status.PARTIALLY_FULFILLED,
+            ],
+        ).select_related("site", "site__project", "store").prefetch_related(
+            "lines", "lines__item", "lines__boq_item"
+        )
+        return Response(MaterialRequestReadSerializer(rows, many=True).data)
+
+
 class MaterialRequestDetailView(APIView):
     permission_classes = [IsAuthenticated]
 
