@@ -7,6 +7,7 @@ from rest_framework.views import APIView
 
 from apps.access.services import has_permission
 from apps.core.tenancy import get_current_org_id
+from apps.api.pagination import paginate_queryset
 
 from .models import (
     InventoryItem, MaterialCategory, Store, StoreLocation, StoreUserAccess,
@@ -58,7 +59,7 @@ class CatalogueListCreateView(InventoryAPIView):
 
     def get(self, request):
         rows = self.get_queryset()
-        return Response(self.serializer_class(rows, many=True).data)
+        return paginate_queryset(request, rows, self.serializer_class)
 
     def post(self, request):
         serializer = self.serializer_class(data=request.data)
@@ -188,7 +189,7 @@ class StoreListView(InventoryAPIView):
                 user=request.user, can_view=True
             ).values_list("store_id", flat=True)
             stores = stores.filter(pk__in=allowed_ids)
-        return Response(StoreSerializer(stores, many=True).data)
+        return paginate_queryset(request, stores, StoreSerializer)
 
     def post(self, request):
         serializer = StoreSerializer(data=request.data)
