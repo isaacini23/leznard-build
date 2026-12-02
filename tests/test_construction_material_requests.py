@@ -1,0 +1,239 @@
+from decimal import Decimal
+
+import pytest
+
+from apps.accounts.models import User
+from apps.construction.material_models import (
+    ProjectSiteStore, SiteMaterialFulfilment, SiteMaterialRequest,
+    SiteMaterialReturn,
+)
+from apps.construction.models import BillItem
+from apps.core.tenancy import organization_context
+from apps.inventory.models import InventoryItem, Store, UnitOfMeasure
+from apps.inventory.stock_services import (
+    create_stock_movement, post_stock_movement, stock_balance,
+)
+from apps.organizations.models import Organization
+from tests.test_properties import call, make_contact, register
+
+
+pytestmark = pytest.mark.django_db
+
+
+def _construction_material_fixture(email="materials-owner@example.com"):
+    client, org_id = register(email, "Materials Works")
+    customer = make_contact(client, org_id, "Materials Client", "customer")
+    project_response = call(client, "post", "/api/v1/projects/", org_id, {
+        "code": "MAT-P-01", "name": "Materials Project", "client": customer["id"],
+        "contract_value": "1000000",
+    })
+    assert project_response.status_code == 201, project_response.content
+    project = project_response.json()
+    site_response = call(client, "post", f"/api/v1/projects/{project['id']}/sites/", org_id, {
+        "site_code": "NORTH", "name": "North Site", "site_type": "road",
+    })
+    assert site_response.status_code == 201, site_response.content
+    site = site_response.json()
+    org = Organization.objects.get(pk=org_id)
+    owner = User.objects.get(email=email)
+    with organization_context(org_id):
+        unit = UnitOfMeasure.objects.create(code="BAG", name="Bag", dimension="count")
+        item = InventoryItem.objects.create(sku="CEMENT-01", name="Cement", base_unit=unit)
+        store = Store.objects.create(
+            code="NORTH-STORE", name="North Site Store",
+            store_type=Store.StoreType.PROJECT_SITE,
+        )
+        boq = BillItem.objects.create(
+            project_id=project["id"], item_no="M-01", description="Cement for concrete",
+            unit="bag", quantity=Decimal("100"), rate=Decimal("12000"),
+        )
+        assignment = ProjectSiteStore.objects.create(
+            site_id=site["id"], store=store, is_default=True,
+        )
+        receipt = create_stock_movement(
+            org, movement_type="receipt", movement_date="2026-12-02",
+            created_by=owner, idempotency_key="materials-opening-receipt",
+            lines=[{"item": item, "quantity": Decimal("30"), "to_store": store}],
+        )
+        post_stock_movement(receipt, posted_by=owner)
+    return client, org_id, owner, project, site, item, store, boq, assignment
+
+
+def _create_request(client, org_id, site, item, store, boq, quantity="8"):
+    response = call(
+        client, "post", f"/api/v1/project-sites/{site['id']}/material-requests/", org_id,
+        {
+            "store": str(store.pk),
+            "request_date": "2026-12-02",
+            "required_date": "2026-12-04",
+            "notes": "North site concrete work",
+            "lines": [{
+                "item": str(item.pk), "boq_item": str(boq.pk),
+                "requested_quantity": quantity,
+            }],
+        },
+    )
+    assert response.status_code == 201, response.content
+    return response.json()
+
+
+def test_site_material_request_fulfilment_return_and_idempotency():
+    client, org_id, owner, project, site, item, store, boq, assignment = _construction_material_fixture()
+    linked = call(client, "get", f"/api/v1/project-sites/{site['id']}/stores/", org_id)
+    assert linked.status_code == 200
+    assert len(linked.json()) == 1
+    assert linked.json()[0]["store"] == str(store.pk)
+
+    request = _create_request(client, org_id, site, item, store, boq)
+    line_id = request["lines"][0]["id"]
+    assert request["status"] == "draft"
+    assert request["lines"][0]["outstanding_quantity"] == "8.000000"
+
+    submitted = call(client, "post", f"/api/v1/material-requests/{request['id']}/submit/", org_id, {})
+    assert submitted.status_code == 200, submitted.content
+    approved = call(client, "post", f"/api/v1/material-requests/{request['id']}/approve/", org_id, {
+        "lines": [{"id": line_id, "approved_quantity": "6"}],
+        "notes": "Approved for current work programme",
+    })
+    assert approved.status_code == 200, approved.content
+    assert approved.json()["status"] == "approved"
+
+    fulfil_payload = {
+        "idempotency_key": "north-req-01-issue-01",
+        "fulfilment_date": "2026-12-02",
+        "reference": "NORTH-ISSUE-01",
+        "lines": [{"request_line": line_id, "quantity": "4"}],
+    }
+    first = call(client, "post", f"/api/v1/material-requests/{request['id']}/fulfil/", org_id, fulfil_payload)
+    assert first.status_code == 201, first.content
+    repeated = call(client, "post", f"/api/v1/material-requests/{request['id']}/fulfil/", org_id, fulfil_payload)
+    assert repeated.status_code == 201, repeated.content
+    assert repeated.json()["id"] == first.json()["id"]
+
+    second = call(client, "post", f"/api/v1/material-requests/{request['id']}/fulfil/", org_id, {
+        "idempotency_key": "north-req-01-issue-02",
+        "lines": [{"request_line": line_id, "quantity": "2"}],
+    })
+    assert second.status_code == 201, second.content
+
+    returned_payload = {
+        "idempotency_key": "north-req-01-return-01",
+        "return_date": "2026-12-02",
+        "reference": "NORTH-RETURN-01",
+        "lines": [{"request_line": line_id, "quantity": "1"}],
+    }
+    returned = call(client, "post", f"/api/v1/material-requests/{request['id']}/returns/", org_id, returned_payload)
+    assert returned.status_code == 201, returned.content
+    repeated_return = call(client, "post", f"/api/v1/material-requests/{request['id']}/returns/", org_id, returned_payload)
+    assert repeated_return.status_code == 201
+    assert repeated_return.json()["id"] == returned.json()["id"]
+
+    detail = call(client, "get", f"/api/v1/material-requests/{request['id']}/", org_id)
+    assert detail.status_code == 200
+    line = detail.json()["lines"][0]
+    assert line["requested_quantity"] == "8.000000"
+    assert line["approved_quantity"] == "6.000000"
+    assert line["issued_quantity"] == "6.000000"
+    assert line["returned_quantity"] == "1.000000"
+    assert line["outstanding_quantity"] == "2.000000"
+    assert line["on_site_quantity"] == "5.000000"
+    assert detail.json()["status"] == "fulfilled"
+
+    with organization_context(org_id):
+        assert stock_balance(item, store) == Decimal("25.000000")
+        assert SiteMaterialFulfilment.objects.filter(request_id=request["id"]).count() == 2
+        assert SiteMaterialReturn.objects.filter(request_id=request["id"]).count() == 1
+
+
+def test_material_fulfilment_cannot_exceed_approved_quantity_or_available_stock():
+    client, org_id, owner, project, site, item, store, boq, assignment = _construction_material_fixture(
+        "materials-limits@example.com"
+    )
+    request = _create_request(client, org_id, site, item, store, boq, "5")
+    line_id = request["lines"][0]["id"]
+    call(client, "post", f"/api/v1/material-requests/{request['id']}/submit/", org_id, {})
+    approved = call(client, "post", f"/api/v1/material-requests/{request['id']}/approve/", org_id, {})
+    assert approved.status_code == 200, approved.content
+
+    first = call(client, "post", f"/api/v1/material-requests/{request['id']}/fulfil/", org_id, {
+        "idempotency_key": "limit-issue-01",
+        "lines": [{"request_line": line_id, "quantity": "5"}],
+    })
+    assert first.status_code == 201, first.content
+    excess = call(client, "post", f"/api/v1/material-requests/{request['id']}/fulfil/", org_id, {
+        "idempotency_key": "limit-issue-02",
+        "lines": [{"request_line": line_id, "quantity": "0.1"}],
+    })
+    assert excess.status_code == 400
+
+    # A second request cannot issue more than the physical balance left in the store.
+    second_request = _create_request(client, org_id, site, item, store, boq, "30")
+    call(client, "post", f"/api/v1/material-requests/{second_request['id']}/submit/", org_id, {})
+    call(client, "post", f"/api/v1/material-requests/{second_request['id']}/approve/", org_id, {})
+    insufficient = call(client, "post", f"/api/v1/material-requests/{second_request['id']}/fulfil/", org_id, {
+        "idempotency_key": "limit-insufficient-stock",
+        "lines": [{"request_line": second_request["lines"][0]["id"], "quantity": "30"}],
+    })
+    assert insufficient.status_code == 400
+    with organization_context(org_id):
+        assert SiteMaterialFulfilment.objects.filter(request_id=second_request["id"]).count() == 0
+        assert stock_balance(item, store) == Decimal("25.000000")
+
+
+def test_material_returns_cannot_exceed_net_issued_quantity():
+    client, org_id, owner, project, site, item, store, boq, assignment = _construction_material_fixture(
+        "materials-return-limit@example.com"
+    )
+    request = _create_request(client, org_id, site, item, store, boq, "5")
+    line_id = request["lines"][0]["id"]
+    call(client, "post", f"/api/v1/material-requests/{request['id']}/submit/", org_id, {})
+    call(client, "post", f"/api/v1/material-requests/{request['id']}/approve/", org_id, {})
+    issued = call(client, "post", f"/api/v1/material-requests/{request['id']}/fulfil/", org_id, {
+        "idempotency_key": "return-limit-issue",
+        "lines": [{"request_line": line_id, "quantity": "3"}],
+    })
+    assert issued.status_code == 201, issued.content
+    excess = call(client, "post", f"/api/v1/material-requests/{request['id']}/returns/", org_id, {
+        "idempotency_key": "return-limit-excess",
+        "lines": [{"request_line": line_id, "quantity": "4"}],
+    })
+    assert excess.status_code == 400
+
+
+def test_material_request_rejects_boq_item_from_another_project():
+    client, org_id, owner, project, site, item, store, boq, assignment = _construction_material_fixture(
+        "materials-wrong-boq@example.com"
+    )
+    other_customer = make_contact(client, org_id, "Other Client", "customer")
+    other_project = call(client, "post", "/api/v1/projects/", org_id, {
+        "code": "MAT-P-02", "name": "Other Project", "client": other_customer["id"],
+        "contract_value": "100000",
+    }).json()
+    with organization_context(org_id):
+        other_boq = BillItem.objects.create(
+            project_id=other_project["id"], item_no="OTHER-01",
+            description="Unrelated item", unit="m3", quantity=Decimal("10"), rate=Decimal("50"),
+        )
+    invalid = call(client, "post", f"/api/v1/project-sites/{site['id']}/material-requests/", org_id, {
+        "store": str(store.pk),
+        "lines": [{
+            "item": str(item.pk), "boq_item": str(other_boq.pk),
+            "requested_quantity": "1",
+        }],
+    })
+    assert invalid.status_code == 404
+
+
+def test_material_request_and_store_links_are_organisation_scoped():
+    client_a, org_a, owner_a, project_a, site_a, item_a, store_a, boq_a, assignment_a = _construction_material_fixture(
+        "materials-tenant-a@example.com"
+    )
+    client_b, org_b, owner_b, project_b, site_b, item_b, store_b, boq_b, assignment_b = _construction_material_fixture(
+        "materials-tenant-b@example.com"
+    )
+    request = _create_request(client_a, org_a, site_a, item_a, store_a, boq_a)
+    assert call(client_b, "get", f"/api/v1/material-requests/{request['id']}/", org_b).status_code == 404
+    cross_link = call(client_b, "post", f"/api/v1/project-sites/{site_b['id']}/stores/", org_b, {
+        "store": str(store_a.pk), "is_default": True,
+    })
+    assert cross_link.status_code == 404
