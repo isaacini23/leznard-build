@@ -10,7 +10,7 @@ from apps.access.drf import require
 from apps.access.services import has_permission
 from apps.construction.material_models import (
     ProjectSiteStore, SiteMaterialFulfilment, SiteMaterialRequest,
-    SiteMaterialReturn,
+    SiteMaterialRequestLine, SiteMaterialReturn,
 )
 from apps.construction.material_services import (
     approve_material_request, create_material_request, fulfil_material_request,
@@ -97,7 +97,7 @@ class MaterialRequestLineReadSerializer(serializers.ModelSerializer):
     on_site_quantity = serializers.DecimalField(max_digits=20, decimal_places=6, read_only=True)
 
     class Meta:
-        model = __import__("apps.construction.material_models", fromlist=["SiteMaterialRequestLine"]).SiteMaterialRequestLine
+        model = SiteMaterialRequestLine
         fields = [
             "id", "item", "item_sku", "item_name", "boq_item", "boq_item_no",
             "requested_quantity", "approved_quantity", "issued_quantity",
