@@ -167,7 +167,8 @@ def _statement(kind, contact, as_of):
     rows = []
     for event in events:
         currency = event["currency"]
-        balances[currency] += event["debit"] - event["credit"]
+        movement = event["debit"] - event["credit"] if is_receivable else event["credit"] - event["debit"]
+        balances[currency] += movement
         rows.append({
             "date": event["date"].isoformat(),
             "type": event["type"],
