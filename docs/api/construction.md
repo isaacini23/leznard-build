@@ -84,3 +84,18 @@ Permissions: `construction.site.view` reads sites, `construction.site.view_all` 
 Permissions: `construction.diary.view` reads diaries; `construction.diary.view_all` grants organisation-wide read visibility; `construction.diary.prepare` creates and edits draft reports and entries; `construction.diary.submit` submits; `construction.diary.approve` approves; and `construction.diary.correct` requests/applies/rejects audited corrections. Manager has all permissions. Accountant and Auditor have read-only access. Site Manager can prepare and submit reports only for assigned sites and cannot approve or correct reports. All endpoints require authentication and enforce tenant and assigned-site scoping.
 
 Safety notes and incidents are recorded as diary observations only. This batch does not add a separate safety incident workflow, workforce/payroll module, equipment allocation, scheduling, stock movements, or accounting integrations.
+
+
+## Engineering project structure (Batch 1)
+
+Engineering structures extend the existing project, site and BOQ records. They are optional: building projects can use WBS, work packages, engineering locations and controlled units without creating a road alignment.
+
+- `GET/POST /api/v1/projects/{project_id}/wbs/`: create/list hierarchical WBS nodes with `code`, `name`, optional `parent`, `description`, `sequence` and `is_active`. `PATCH /api/v1/wbs-items/{id}/` updates a node. Parent nodes must be in the same project and cycles are rejected.
+- `GET/POST /api/v1/projects/{project_id}/work-packages/`: create/list packages with `code`, `name`, optional `site`, `wbs_item`, `parent`, status and dates. `PATCH /api/v1/work-packages/{id}/` updates a package. Site, WBS and parent references must belong to the same project.
+- `GET/POST /api/v1/projects/{project_id}/road-alignments/`: optional road alignment with `site`, `code`, `name`, `start_chainage_m`, `end_chainage_m` and description. Chainage is stored as metres from the project datum and must be a positive range.
+- `GET/POST /api/v1/road-alignments/{alignment_id}/sections/`: add sections within an alignment. Section start/end chainage must be inside the alignment and sections on one alignment cannot overlap. Optional station references use `12+345` or `12+345.250` and must numerically match the corresponding metre value.
+- `GET/POST /api/v1/projects/{project_id}/engineering-locations/`: create/list a flexible parent-child location hierarchy for building blocks, floors, rooms, structures, road sections or chainage ranges. Site, parent, alignment and section references must belong to the same project; chainage bounds must be supplied together.
+- `GET/POST /api/v1/units-of-measure/`: tenant-controlled unit catalogue with code, name, dimension, precision and active status. Existing BOQ `unit` text remains backward compatible. New BOQ lines may additionally reference `unit_of_measure`; its code must match the BOQ unit. BOQ lines can optionally link `work_breakdown_item` and `work_package`, each constrained to the same project.
+- `PATCH /api/v1/units-of-measure/{id}/`, `PATCH /api/v1/road-alignments/{id}/`, `PATCH /api/v1/road-sections/{id}/` and `PATCH /api/v1/engineering-locations/{id}/` update the respective records.
+
+Permissions: `construction.engineering.structure.view` is granted to Manager, Accountant and Auditor; `construction.engineering.structure.manage` is granted to Manager. These permissions do not grant accounting or payment capabilities. All records inherit the tenant model and PostgreSQL RLS registration automatically discovers the new tables.

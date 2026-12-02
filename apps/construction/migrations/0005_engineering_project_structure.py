@@ -1,0 +1,138 @@
+# Engineering WBS, work packages, road references and engineering locations.
+import uuid
+from decimal import Decimal
+
+import django.db.models.deletion
+from django.db import migrations, models
+
+
+class Migration(migrations.Migration):
+    dependencies = [
+        ("construction", "0004_project_sites_diaries"),
+        ("organizations", "0001_initial"),
+    ]
+
+    operations = [
+        migrations.CreateModel(
+            name="UnitOfMeasure",
+            fields=[
+                ("id", models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                ("updated_at", models.DateTimeField(auto_now=True)),
+                ("code", models.CharField(max_length=20)),
+                ("name", models.CharField(max_length=80)),
+                ("dimension", models.CharField(choices=[("length", "Length"), ("area", "Area"), ("volume", "Volume"), ("mass", "Mass"), ("count", "Count"), ("time", "Time"), ("other", "Other")], default="other", max_length=12)),
+                ("decimal_places", models.PositiveSmallIntegerField(default=3)),
+                ("is_active", models.BooleanField(default=True)),
+                ("organization", models.ForeignKey(editable=False, on_delete=django.db.models.deletion.PROTECT, related_name="+", to="organizations.organization")),
+            ],
+            options={"ordering": ["dimension", "code"]},
+        ),
+        migrations.AddConstraint(model_name="unitofmeasure", constraint=models.UniqueConstraint(fields=("organization", "code"), name="construction_uom_code_org")),
+        migrations.AddConstraint(model_name="unitofmeasure", constraint=models.CheckConstraint(condition=models.Q(("decimal_places__lte", 6)), name="construction_uom_precision_max_6")),
+        migrations.CreateModel(
+            name="WorkBreakdownItem",
+            fields=[
+                ("id", models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                ("updated_at", models.DateTimeField(auto_now=True)),
+                ("code", models.CharField(max_length=40)),
+                ("name", models.CharField(max_length=200)),
+                ("description", models.TextField(blank=True)),
+                ("sequence", models.PositiveIntegerField(default=0)),
+                ("is_active", models.BooleanField(default=True)),
+                ("organization", models.ForeignKey(editable=False, on_delete=django.db.models.deletion.PROTECT, related_name="+", to="organizations.organization")),
+                ("parent", models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name="children", to="construction.workbreakdownitem")),
+                ("project", models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name="work_breakdown_items", to="construction.project")),
+            ],
+            options={"ordering": ["sequence", "code"]},
+        ),
+        migrations.AddConstraint(model_name="workbreakdownitem", constraint=models.UniqueConstraint(fields=("project", "code"), name="construction_wbs_code_project")),
+        migrations.CreateModel(
+            name="RoadAlignment",
+            fields=[
+                ("id", models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                ("updated_at", models.DateTimeField(auto_now=True)),
+                ("code", models.CharField(max_length=40)),
+                ("name", models.CharField(max_length=200)),
+                ("start_chainage_m", models.DecimalField(decimal_places=3, default=Decimal("0"), max_digits=14)),
+                ("end_chainage_m", models.DecimalField(decimal_places=3, max_digits=14)),
+                ("description", models.TextField(blank=True)),
+                ("organization", models.ForeignKey(editable=False, on_delete=django.db.models.deletion.PROTECT, related_name="+", to="organizations.organization")),
+                ("project", models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name="road_alignments", to="construction.project")),
+                ("site", models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name="road_alignments", to="construction.projectsite")),
+            ],
+            options={"ordering": ["code"]},
+        ),
+        migrations.AddConstraint(model_name="roadalignment", constraint=models.UniqueConstraint(fields=("project", "code"), name="construction_alignment_code_project")),
+        migrations.AddConstraint(model_name="roadalignment", constraint=models.CheckConstraint(condition=models.Q(("start_chainage_m__gte", 0)), name="construction_alignment_start_nonnegative")),
+        migrations.AddConstraint(model_name="roadalignment", constraint=models.CheckConstraint(condition=models.Q(("end_chainage_m__gt", models.F("start_chainage_m"))), name="construction_alignment_range_positive")),
+        migrations.CreateModel(
+            name="WorkPackage",
+            fields=[
+                ("id", models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                ("updated_at", models.DateTimeField(auto_now=True)),
+                ("code", models.CharField(max_length=40)),
+                ("name", models.CharField(max_length=200)),
+                ("description", models.TextField(blank=True)),
+                ("status", models.CharField(choices=[("planned", "Planned"), ("active", "Active"), ("on_hold", "On hold"), ("completed", "Completed"), ("cancelled", "Cancelled")], default="planned", max_length=12)),
+                ("start_date", models.DateField(blank=True, null=True)),
+                ("end_date", models.DateField(blank=True, null=True)),
+                ("organization", models.ForeignKey(editable=False, on_delete=django.db.models.deletion.PROTECT, related_name="+", to="organizations.organization")),
+                ("parent", models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name="children", to="construction.workpackage")),
+                ("project", models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name="work_packages", to="construction.project")),
+                ("site", models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name="work_packages", to="construction.projectsite")),
+                ("wbs_item", models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name="work_packages", to="construction.workbreakdownitem")),
+            ],
+            options={"ordering": ["code"]},
+        ),
+        migrations.AddConstraint(model_name="workpackage", constraint=models.UniqueConstraint(fields=("project", "code"), name="construction_package_code_project")),
+        migrations.CreateModel(
+            name="RoadSection",
+            fields=[
+                ("id", models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                ("updated_at", models.DateTimeField(auto_now=True)),
+                ("code", models.CharField(max_length=40)),
+                ("name", models.CharField(max_length=200)),
+                ("start_chainage_m", models.DecimalField(decimal_places=3, max_digits=14)),
+                ("end_chainage_m", models.DecimalField(decimal_places=3, max_digits=14)),
+                ("start_station", models.CharField(blank=True, max_length=30)),
+                ("end_station", models.CharField(blank=True, max_length=30)),
+                ("description", models.TextField(blank=True)),
+                ("organization", models.ForeignKey(editable=False, on_delete=django.db.models.deletion.PROTECT, related_name="+", to="organizations.organization")),
+                ("alignment", models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name="sections", to="construction.roadalignment")),
+            ],
+            options={"ordering": ["start_chainage_m", "code"]},
+        ),
+        migrations.AddConstraint(model_name="roadsection", constraint=models.UniqueConstraint(fields=("alignment", "code"), name="construction_road_section_code")),
+        migrations.AddConstraint(model_name="roadsection", constraint=models.CheckConstraint(condition=models.Q(("start_chainage_m__gte", 0)), name="construction_section_start_nonnegative")),
+        migrations.AddConstraint(model_name="roadsection", constraint=models.CheckConstraint(condition=models.Q(("end_chainage_m__gt", models.F("start_chainage_m"))), name="construction_section_range_positive")),
+        migrations.CreateModel(
+            name="EngineeringLocation",
+            fields=[
+                ("id", models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                ("updated_at", models.DateTimeField(auto_now=True)),
+                ("code", models.CharField(max_length=40)),
+                ("name", models.CharField(max_length=200)),
+                ("location_type", models.CharField(choices=[("area", "Area"), ("zone", "Zone"), ("building", "Building"), ("floor", "Floor"), ("room", "Room"), ("structure", "Structure"), ("road_section", "Road section"), ("chainage_range", "Chainage range"), ("other", "Other")], default="other", max_length=20)),
+                ("start_chainage_m", models.DecimalField(blank=True, decimal_places=3, max_digits=14, null=True)),
+                ("end_chainage_m", models.DecimalField(blank=True, decimal_places=3, max_digits=14, null=True)),
+                ("description", models.TextField(blank=True)),
+                ("alignment", models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name="locations", to="construction.roadalignment")),
+                ("organization", models.ForeignKey(editable=False, on_delete=django.db.models.deletion.PROTECT, related_name="+", to="organizations.organization")),
+                ("parent", models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name="children", to="construction.engineeringlocation")),
+                ("project", models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name="engineering_locations", to="construction.project")),
+                ("road_section", models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name="locations", to="construction.roadsection")),
+                ("site", models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name="engineering_locations", to="construction.projectsite")),
+            ],
+            options={"ordering": ["code"]},
+        ),
+        migrations.AddConstraint(model_name="engineeringlocation", constraint=models.UniqueConstraint(fields=("project", "code"), name="construction_location_code_project")),
+        migrations.AddField(model_name="billitem", name="unit_of_measure", field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name="boq_items", to="construction.unitofmeasure")),
+        migrations.AddField(model_name="billitem", name="work_breakdown_item", field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name="boq_items", to="construction.workbreakdownitem")),
+        migrations.AddField(model_name="billitem", name="work_package", field=models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name="boq_items", to="construction.workpackage")),
+    ]
