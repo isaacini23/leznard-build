@@ -120,7 +120,9 @@ def submit_material_request(request_id, *, submitted_by):
     if not request.lines.exists():
         raise ValidationError({"lines": "A material request must contain at least one line."})
     request.status = SiteMaterialRequest.Status.SUBMITTED
-    request.save(update_fields=["status", "updated_at"])
+    request.submitted_by = submitted_by
+    request.submitted_at = timezone.now()
+    request.save(update_fields=["status", "submitted_by", "submitted_at", "updated_at"])
     return request
 
 
