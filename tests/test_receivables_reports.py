@@ -40,7 +40,7 @@ class CustomerSupplierReportAPITests(TestCase):
             Membership.objects.create(user=self.user, organization=self.other_org, status=Membership.Status.ACTIVE)
             RoleAssignment.objects.create(user=self.user, role=Role.objects.get(name="Administrator"))
         self.client = APIClient()
-        self.client.force_authenticate(self.user)
+        self.client.force_login(self.user)
 
     def _invoice(self):
         invoice = SalesInvoice.objects.create(
