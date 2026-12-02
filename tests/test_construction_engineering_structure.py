@@ -138,4 +138,4 @@ def test_engineering_structure_is_tenant_scoped_and_permissions_are_separate_fro
     user = User.objects.get(email="engineering-accountant@example.com")
     with organization_context(org_b):
         assert has_permission(user, "construction.engineering.structure.view", organization_id=org_b)
-        assert not has_permission(user, "construction.engineering.structure.manage", organization_id=org_b.pk)
+        assert not has_permission(user, "construction.engineering.structure.manage", organization_id=org_b)
