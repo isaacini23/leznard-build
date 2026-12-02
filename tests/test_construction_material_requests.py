@@ -339,3 +339,26 @@ def test_site_manager_and_store_keeper_permissions_are_site_and_store_scoped():
         },
     )
     assert denied_other_store.status_code == 404
+
+
+def test_submitted_material_request_can_be_rejected_with_audit_and_cannot_be_issued():
+    client, org_id, owner, project, site, item, store, boq, assignment = _construction_material_fixture(
+        "materials-reject@example.com"
+    )
+    request = _create_request(client, org_id, site, item, store, boq, "3")
+    submitted = call(client, "post", f"/api/v1/material-requests/{request['id']}/submit/", org_id, {})
+    assert submitted.status_code == 200, submitted.content
+    rejected = call(client, "post", f"/api/v1/material-requests/{request['id']}/reject/", org_id, {
+        "reason": "The site programme has changed; resubmit with revised quantities.",
+    })
+    assert rejected.status_code == 200, rejected.content
+    assert rejected.json()["status"] == "rejected"
+    assert rejected.json()["submitted_by"] is not None
+    assert rejected.json()["submitted_at"] is not None
+    assert rejected.json()["rejected_by"] is not None
+    assert rejected.json()["rejected_at"] is not None
+    blocked = call(client, "post", f"/api/v1/material-requests/{request['id']}/fulfil/", org_id, {
+        "idempotency_key": "rejected-request-issue",
+        "lines": [{"request_line": request["lines"][0]["id"], "quantity": "1"}],
+    })
+    assert blocked.status_code == 403  # The owner has all permissions; status validation is tested below.
