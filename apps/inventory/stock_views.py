@@ -9,6 +9,7 @@ from rest_framework.views import APIView
 
 from apps.access.services import has_permission
 from apps.core.tenancy import get_current_org_id
+from apps.api.pagination import paginate_queryset, paginate_data
 from apps.organizations.models import Organization
 
 from .models import InventoryItem, StockCount, StockLedgerEntry, StockMovement, StockReservation, Store, StoreUserAccess
@@ -52,7 +53,7 @@ class StockMovementListCreateView(APIView):
                    for line in movement.lines.all()
                    for store in (line.from_store, line.to_store) if store)
         ]
-        return Response(StockMovementReadSerializer(visible, many=True).data)
+        return paginate_queryset(request, visible, StockMovementReadSerializer)
 
     def post(self, request):
         serializer = StockMovementCreateSerializer(data=request.data)
@@ -164,14 +165,14 @@ class StockLedgerView(APIView):
         if store_id:
             rows = rows.filter(store_id=store_id)
         rows = [row for row in rows if _can_store(request.user, row.store)]
-        return Response([{
+        return paginate_data(request, rows, lambda row: {
             "id": str(row.pk), "item": str(row.item_id), "sku": row.item.sku,
             "store": str(row.store_id), "store_code": row.store.code,
             "movement": str(row.movement_line.movement_id),
             "movement_type": row.movement_line.movement.movement_type,
             "movement_date": row.movement_line.movement.movement_date,
             "quantity_delta": str(row.quantity_delta), "created_at": row.created_at,
-        } for row in rows])
+        })
 
 
 class StockReservationListCreateView(APIView):
@@ -181,7 +182,7 @@ class StockReservationListCreateView(APIView):
     def get(self, request):
         rows = StockReservation.objects.select_related("item", "store")
         visible = [row for row in rows if _can_store(request.user, row.store)]
-        return Response(StockReservationReadSerializer(visible, many=True).data)
+        return paginate_queryset(request, visible, StockReservationReadSerializer)
 
     def post(self, request):
         serializer = StockReservationCreateSerializer(data=request.data)
@@ -223,7 +224,7 @@ class StockCountListCreateView(APIView):
     def get(self, request):
         rows = StockCount.objects.select_related("store").prefetch_related("lines", "lines__item")
         visible = [row for row in rows if _can_store(request.user, row.store)]
-        return Response(StockCountReadSerializer(visible, many=True).data)
+        return paginate_queryset(request, visible, StockCountReadSerializer)
 
     def post(self, request):
         serializer = StockCountCreateSerializer(data=request.data)
