@@ -116,7 +116,8 @@ class MaterialRequestReadSerializer(serializers.ModelSerializer):
         fields = [
             "id", "request_number", "site", "site_code", "project_code",
             "store", "store_code", "request_date", "required_date", "requested_by",
-            "status", "approved_by", "approved_at", "rejected_by", "rejected_at",
+            "status", "submitted_by", "submitted_at", "approved_by", "approved_at",
+            "rejected_by", "rejected_at",
             "decision_notes", "notes", "lines", "created_at", "updated_at",
         ]
 
