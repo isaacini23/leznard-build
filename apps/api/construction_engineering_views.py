@@ -127,15 +127,15 @@ class WorkBreakdownListView(_ProjectCollection):
 
 
 class WorkPackageListView(_ProjectCollection):
-    serializer_class, model = WorkPackage
+    serializer_class, model = WorkPackageSerializer, WorkPackage
 
 
 class RoadAlignmentListView(_ProjectCollection):
-    serializer_class, model = RoadAlignment
+    serializer_class, model = RoadAlignmentSerializer, RoadAlignment
 
 
 class EngineeringLocationListView(_ProjectCollection):
-    serializer_class, model = EngineeringLocation
+    serializer_class, model = EngineeringLocationSerializer, EngineeringLocation
 
 
 class _DetailView(_EngineeringAPIView):
@@ -161,15 +161,15 @@ class WorkBreakdownDetailView(_DetailView):
 
 
 class WorkPackageDetailView(_DetailView):
-    serializer_class, model = WorkPackage
+    serializer_class, model = WorkPackageSerializer, WorkPackage
 
 
 class RoadAlignmentDetailView(_DetailView):
-    serializer_class, model = RoadAlignment
+    serializer_class, model = RoadAlignmentSerializer, RoadAlignment
 
 
 class EngineeringLocationDetailView(_DetailView):
-    serializer_class, model = EngineeringLocation
+    serializer_class, model = EngineeringLocationSerializer, EngineeringLocation
 
 
 class RoadSectionsView(_EngineeringAPIView):
@@ -205,4 +205,4 @@ class UnitOfMeasureListView(_EngineeringAPIView):
 
 
 class UnitOfMeasureDetailView(_DetailView):
-    serializer_class, model = UnitOfMeasure
+    serializer_class, model = UnitOfMeasureSerializer, UnitOfMeasure
