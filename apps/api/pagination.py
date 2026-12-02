@@ -1,5 +1,5 @@
+from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import PageNumberPagination
-from rest_framework.response import Response
 
 
 class StandardPagination(PageNumberPagination):
@@ -8,6 +8,18 @@ class StandardPagination(PageNumberPagination):
     page_size = 25
     page_size_query_param = "page_size"
     max_page_size = 100
+
+    def get_page_size(self, request):
+        raw = request.query_params.get(self.page_size_query_param)
+        if raw is None:
+            return self.page_size
+        try:
+            requested = int(raw)
+        except (TypeError, ValueError):
+            raise ValidationError({self.page_size_query_param: "Use a positive whole number."})
+        if requested < 1:
+            raise ValidationError({self.page_size_query_param: "Page size must be at least 1."})
+        return min(requested, self.max_page_size)
 
 
 def paginate_queryset(request, queryset, serializer_class, *, context=None):
