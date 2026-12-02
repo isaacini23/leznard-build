@@ -13,7 +13,7 @@ from apps.sales.models import SalesInvoice
 from apps.api.pagination import paginate_queryset
 
 from .models import Payment, PaymentAllocation
-from .serializers import PaymentSerializer
+from .serializers import PaymentAllocationSerializer, PaymentSerializer
 from .services import post_payment
 
 
@@ -129,6 +129,33 @@ class PaymentListCreateView(APIView):
             status=status.HTTP_201_CREATED,
         )
 
+
+
+
+class PaymentAllocationListView(APIView):
+    permission_classes = [IsAuthenticated, _PaymentDetailPermission]
+
+    def get(self, request, payment_id):
+        from django.shortcuts import get_object_or_404
+
+        payment = get_object_or_404(Payment.objects.all(), pk=payment_id)
+        if not has_permission(
+            request.user, "payments.payment.view", organization_id=get_current_org_id()
+        ):
+            if (
+                payment.payment_type != Payment.Type.CUSTOMER_RECEIPT
+                or not ContactRole.unscoped.filter(
+                    organization_id=get_current_org_id(),
+                    contact_id=payment.contact_id,
+                    role=ContactRole.Role.TENANT,
+                ).exists()
+            ):
+                return Response(status=404)
+        allocations = PaymentAllocation.objects.filter(payment=payment).order_by("created_at", "id")
+        return paginate_queryset(
+            request, allocations, PaymentAllocationSerializer,
+            context={"organization_id": get_current_org_id()},
+        )
 
 class PaymentDetailView(APIView):
     permission_classes = [IsAuthenticated, _PaymentDetailPermission]
