@@ -361,4 +361,4 @@ def test_submitted_material_request_can_be_rejected_with_audit_and_cannot_be_iss
         "idempotency_key": "rejected-request-issue",
         "lines": [{"request_line": request["lines"][0]["id"], "quantity": "1"}],
     })
-    assert blocked.status_code == 403  # The owner has all permissions; status validation is tested below.
+    assert blocked.status_code == 400
