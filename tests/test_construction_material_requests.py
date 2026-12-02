@@ -9,12 +9,12 @@ from apps.construction.material_models import (
 )
 from apps.construction.models import BillItem
 from apps.core.tenancy import organization_context
-from apps.inventory.models import InventoryItem, Store, UnitOfMeasure
+from apps.inventory.models import InventoryItem, Store, StoreUserAccess, UnitOfMeasure
 from apps.inventory.stock_services import (
     create_stock_movement, post_stock_movement, stock_balance,
 )
 from apps.organizations.models import Organization
-from tests.test_properties import call, make_contact, register
+from tests.test_properties import call, make_contact, register, staff_client
 
 
 pytestmark = pytest.mark.django_db
@@ -237,3 +237,63 @@ def test_material_request_and_store_links_are_organisation_scoped():
         "store": str(store_a.pk), "is_default": True,
     })
     assert cross_link.status_code == 404
+
+
+def test_site_manager_and_store_keeper_permissions_are_site_and_store_scoped():
+    from apps.access.services import has_permission
+
+    owner_client, org_id, owner, project, site, item, store, boq, assignment = _construction_material_fixture(
+        "materials-roles@example.com"
+    )
+    site_manager_client = staff_client(org_id, "Site Manager", "materials-site-manager@example.com")
+    store_keeper_client = staff_client(org_id, "Store Keeper", "materials-store-keeper@example.com")
+    site_manager = User.objects.get(email="materials-site-manager@example.com")
+    store_keeper = User.objects.get(email="materials-store-keeper@example.com")
+
+    assigned = call(owner_client, "patch", f"/api/v1/project-sites/{site['id']}/", org_id, {
+        "site_manager": str(site_manager.pk),
+    })
+    assert assigned.status_code == 200, assigned.content
+    with organization_context(org_id):
+        StoreUserAccess.objects.create(store=store, user=store_keeper, can_view=True)
+
+    assert not has_permission(site_manager, "accounting.journal.post", organization_id=org_id)
+    assert not has_permission(store_keeper, "accounting.journal.post", organization_id=org_id)
+    assert not has_permission(site_manager, "construction.material_request.approve", organization_id=org_id)
+    assert not has_permission(store_keeper, "construction.material_request.approve", organization_id=org_id)
+
+    request = _create_request(site_manager_client, org_id, site, item, store, boq, "4")
+    submitted = call(
+        site_manager_client, "post",
+        f"/api/v1/material-requests/{request['id']}/submit/", org_id, {},
+    )
+    assert submitted.status_code == 200, submitted.content
+    denied_approval = call(
+        site_manager_client, "post",
+        f"/api/v1/material-requests/{request['id']}/approve/", org_id, {},
+    )
+    assert denied_approval.status_code == 403
+
+    approved = call(
+        owner_client, "post",
+        f"/api/v1/material-requests/{request['id']}/approve/", org_id, {},
+    )
+    assert approved.status_code == 200, approved.content
+    queue = call(store_keeper_client, "get", "/api/v1/material-requests/", org_id)
+    assert queue.status_code == 200, queue.content
+    assert [row["id"] for row in queue.json()] == [request["id"]]
+
+    fulfilled = call(store_keeper_client, "post", f"/api/v1/material-requests/{request['id']}/fulfil/", org_id, {
+        "idempotency_key": "storekeeper-issue-01",
+        "lines": [{"request_line": request["lines"][0]["id"], "quantity": "4"}],
+    })
+    assert fulfilled.status_code == 201, fulfilled.content
+
+    returned = call(store_keeper_client, "post", f"/api/v1/material-requests/{request['id']}/returns/", org_id, {
+        "idempotency_key": "storekeeper-return-01",
+        "lines": [{"request_line": request["lines"][0]["id"], "quantity": "1"}],
+    })
+    assert returned.status_code == 201, returned.content
+
+    hidden = call(site_manager_client, "get", "/api/v1/material-requests/", org_id)
+    assert hidden.status_code == 403
