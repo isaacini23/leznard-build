@@ -92,7 +92,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name="sitematerialrequestline",
-            constraint=models.CheckConstraint(condition=models.Q(("approved_quantity__isnull", True), ("approved_quantity__gte", 0), _connector="OR"), name="construction_material_approved_qty_nonneg"),
+            constraint=models.CheckConstraint(condition=models.Q(("approved_quantity__isnull", True), models.Q(("approved_quantity__gte", 0), ("approved_quantity__lte", models.F("requested_quantity"))), _connector="OR"), name="construction_material_approved_qty_valid"),
         ),
         migrations.CreateModel(
             name="SiteMaterialFulfilment",
@@ -132,6 +132,10 @@ class Migration(migrations.Migration):
             model_name="sitematerialfulfilmentline",
             constraint=models.CheckConstraint(condition=models.Q(("quantity__gt", 0)), name="construction_material_fulfil_qty_gt0"),
         ),
+        migrations.AddConstraint(
+            model_name="sitematerialfulfilmentline",
+            constraint=models.UniqueConstraint(fields=("fulfilment", "request_line"), name="construction_material_fulfil_line_uniq"),
+        ),
         migrations.CreateModel(
             name="SiteMaterialReturn",
             fields=[
@@ -169,5 +173,9 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(
             model_name="sitematerialreturnline",
             constraint=models.CheckConstraint(condition=models.Q(("quantity__gt", 0)), name="construction_material_return_qty_gt0"),
+        ),
+        migrations.AddConstraint(
+            model_name="sitematerialreturnline",
+            constraint=models.UniqueConstraint(fields=("material_return", "request_line"), name="construction_material_return_line_uniq"),
         ),
     ]
