@@ -293,3 +293,10 @@ class StoreUserAccess(InventoryTenantModel):
 
     def __str__(self):
         return f"{self.user} access to {self.store}"
+
+
+# Import operational models so Django discovers them with the inventory app.
+from .stock_models import (  # noqa: E402,F401
+    StockCount, StockCountLine, StockLedgerEntry, StockMovement,
+    StockMovementLine, StockReservation,
+)

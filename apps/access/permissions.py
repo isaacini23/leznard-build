@@ -54,6 +54,9 @@ PERMISSIONS = [
     "inventory.store_location.manage",
     "inventory.store_access.view",
     "inventory.store_access.manage",
+    "inventory.stock.view",
+    "inventory.stock.movement.manage",
+    "inventory.stock.reservation.manage",
     "properties.property.view",
     "properties.property.manage",
     "properties.lease.view",
@@ -123,6 +126,7 @@ DEFAULT_ROLES = [
             "inventory.store.view", "inventory.store.manage",
             "inventory.store_location.view", "inventory.store_location.manage",
             "inventory.store_access.view", "inventory.store_access.manage",
+            "inventory.stock.view", "inventory.stock.movement.manage", "inventory.stock.reservation.manage",
         ],
     ),
     (
@@ -164,7 +168,7 @@ DEFAULT_ROLES = [
             "inventory.category.view", "inventory.item.view",
             "inventory.unit.view", "inventory.unit_conversion.view",
             "inventory.store.view", "inventory.store_location.view",
-            "inventory.store_access.view",
+            "inventory.store_access.view", "inventory.stock.view",
         ],
     ),
     (
@@ -216,7 +220,7 @@ DEFAULT_ROLES = [
             "inventory.category.view", "inventory.item.view",
             "inventory.unit.view", "inventory.unit_conversion.view",
             "inventory.store.view", "inventory.store_location.view",
-            "inventory.store_access.view",
+            "inventory.store_access.view", "inventory.stock.view",
         ],
     ),
     (
