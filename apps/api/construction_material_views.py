@@ -10,8 +10,9 @@ from rest_framework.views import APIView
 
 from apps.access.services import has_permission
 from apps.construction.material_models import (
-    ProjectSiteStore, SiteMaterialFulfilment, SiteMaterialRequest,
-    SiteMaterialRequestLine, SiteMaterialReturn,
+    ProjectSiteStore, SiteMaterialFulfilment, SiteMaterialFulfilmentLine,
+    SiteMaterialRequest, SiteMaterialRequestLine, SiteMaterialReturn,
+    SiteMaterialReturnLine,
 )
 from apps.construction.material_services import (
     approve_material_request, create_material_request, fulfil_material_request,
@@ -360,8 +361,60 @@ class MaterialRequestRejectView(APIView):
         return Response(MaterialRequestReadSerializer(saved).data)
 
 
+class MaterialFulfilmentLineReadSerializer(serializers.ModelSerializer):
+    item_sku = serializers.CharField(source="request_line.item.sku", read_only=True)
+
+    class Meta:
+        model = SiteMaterialFulfilmentLine
+        fields = ["id", "request_line", "item_sku", "quantity", "stock_movement_line"]
+
+
+class MaterialFulfilmentReadSerializer(serializers.ModelSerializer):
+    lines = MaterialFulfilmentLineReadSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = SiteMaterialFulfilment
+        fields = [
+            "id", "request", "idempotency_key", "reference", "stock_movement",
+            "fulfilled_by", "fulfilled_at", "lines",
+        ]
+
+
+class MaterialReturnLineReadSerializer(serializers.ModelSerializer):
+    item_sku = serializers.CharField(source="request_line.item.sku", read_only=True)
+
+    class Meta:
+        model = SiteMaterialReturnLine
+        fields = ["id", "request_line", "item_sku", "quantity", "stock_movement_line"]
+
+
+class MaterialReturnReadSerializer(serializers.ModelSerializer):
+    lines = MaterialReturnLineReadSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = SiteMaterialReturn
+        fields = [
+            "id", "request", "idempotency_key", "reference", "stock_movement",
+            "returned_by", "returned_at", "lines",
+        ]
+
+
 class MaterialRequestFulfilView(APIView):
     permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        if not _has(request.user, "construction.material_request.view"):
+            return Response(status=403)
+        row = SiteMaterialRequest.objects.select_related("site", "store").filter(pk=pk).first()
+        if row is None or not (
+            _site_queryset(request.user).filter(pk=row.site_id).exists()
+            or _can_store(request.user, row.store)
+        ):
+            return Response(status=404)
+        records = SiteMaterialFulfilment.objects.filter(request=row).prefetch_related(
+            "lines", "lines__request_line", "lines__request_line__item"
+        )
+        return Response(MaterialFulfilmentReadSerializer(records, many=True).data)
 
     def post(self, request, pk):
         if not _has(request.user, "construction.material_request.fulfil"):
@@ -392,6 +445,20 @@ class MaterialRequestFulfilView(APIView):
 
 class MaterialRequestReturnView(APIView):
     permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        if not _has(request.user, "construction.material_request.view"):
+            return Response(status=403)
+        row = SiteMaterialRequest.objects.select_related("site", "store").filter(pk=pk).first()
+        if row is None or not (
+            _site_queryset(request.user).filter(pk=row.site_id).exists()
+            or _can_store(request.user, row.store)
+        ):
+            return Response(status=404)
+        records = SiteMaterialReturn.objects.filter(request=row).prefetch_related(
+            "lines", "lines__request_line", "lines__request_line__item"
+        )
+        return Response(MaterialReturnReadSerializer(records, many=True).data)
 
     def post(self, request, pk):
         if not _has(request.user, "construction.material_return.create"):
