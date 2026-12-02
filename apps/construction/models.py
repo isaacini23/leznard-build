@@ -566,3 +566,7 @@ class SiteDiaryCorrection(_Validated):
             raise ValidationError({
                 "proposed_changes": f"These fields cannot be corrected: {', '.join(sorted(invalid))}."
             })
+
+
+# Register the construction material workflow models with Django.
+from . import material_models  # noqa: E402,F401
