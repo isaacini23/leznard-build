@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.access.services import has_permission
+from apps.api.pagination import paginate_data, paginate_queryset
 from apps.accounting.models import Account, JournalLine
 from apps.core.tenancy import get_current_org_id
 from .models import BankAccount, BankReconciliation, BankTransaction
@@ -93,7 +94,7 @@ class BankAccountListCreateView(APIView):
         if not has_permission(request.user, "banking.account.view", get_current_org_id()):
             return Response({"detail": "Permission denied."}, status=403)
         rows = BankAccount.objects.select_related("ledger_account").order_by("name")
-        return Response([_bank_account_payload(row) for row in rows])
+        return paginate_data(request, rows, _bank_account_payload)
 
     def post(self, request):
         if not has_permission(request.user, "banking.account.manage", get_current_org_id()):
