@@ -92,6 +92,8 @@ Fulfilment and return requests both require a client-generated idempotency key. 
 
 A return uses the same line structure with `return_date` instead of `fulfilment_date`.
 
+Request and movement quantities are recorded in each inventory item's base unit. This workflow does not apply unit conversions automatically; convert quantities before submitting the request if the site uses another unit.
+
 ## Quantity meanings
 
 Every request line reports:
