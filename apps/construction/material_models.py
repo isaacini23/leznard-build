@@ -29,6 +29,21 @@ class _MaterialTenantModel(TenantModel):
         return super().save(*args, **kwargs)
 
 
+class _ImmutableMaterialTenantModel(_MaterialTenantModel):
+    """Append-only records created alongside posted inventory movements."""
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).unscoped.filter(pk=self.pk).exists():
+            raise ValidationError("Posted material movement records are immutable.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Posted material movement records cannot be deleted.")
+
+
 class ProjectSiteStore(_MaterialTenantModel):
     """A project-site store assignment. A site may have several stores; a store serves one site."""
 
@@ -202,7 +217,7 @@ class SiteMaterialRequestLine(_MaterialTenantModel):
         return max(self.issued_quantity - self.returned_quantity, ZERO)
 
 
-class SiteMaterialFulfilment(_MaterialTenantModel):
+class SiteMaterialFulfilment(_ImmutableMaterialTenantModel):
     request = models.ForeignKey(
         SiteMaterialRequest, on_delete=models.PROTECT, related_name="fulfilments"
     )
@@ -235,7 +250,7 @@ class SiteMaterialFulfilment(_MaterialTenantModel):
                 raise ValidationError({"stock_movement": "A fulfilment must reference a posted stock issue."})
 
 
-class SiteMaterialFulfilmentLine(_MaterialTenantModel):
+class SiteMaterialFulfilmentLine(_ImmutableMaterialTenantModel):
     fulfilment = models.ForeignKey(
         SiteMaterialFulfilment, on_delete=models.PROTECT, related_name="lines"
     )
@@ -273,7 +288,7 @@ class SiteMaterialFulfilmentLine(_MaterialTenantModel):
                     raise ValidationError({"stock_movement_line": "The stock movement line must belong to this fulfilment."})
 
 
-class SiteMaterialReturn(_MaterialTenantModel):
+class SiteMaterialReturn(_ImmutableMaterialTenantModel):
     request = models.ForeignKey(
         SiteMaterialRequest, on_delete=models.PROTECT, related_name="returns"
     )
@@ -306,7 +321,7 @@ class SiteMaterialReturn(_MaterialTenantModel):
                 raise ValidationError({"stock_movement": "A material return must reference a posted stock receipt."})
 
 
-class SiteMaterialReturnLine(_MaterialTenantModel):
+class SiteMaterialReturnLine(_ImmutableMaterialTenantModel):
     material_return = models.ForeignKey(
         SiteMaterialReturn, on_delete=models.PROTECT, related_name="lines"
     )
