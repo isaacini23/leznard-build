@@ -7,6 +7,7 @@ from rest_framework.views import APIView
 
 from apps.access.drf import require
 from apps.core.tenancy import get_current_org_id
+from apps.api.pagination import paginate_queryset
 
 from .models import PurchaseBill, SalesInvoice
 from .serializers import PurchaseBillSerializer, SalesInvoiceSerializer
@@ -26,7 +27,7 @@ class SalesInvoiceListCreateView(APIView):
         state = request.query_params.get("status")
         if state:
             queryset = queryset.filter(status=state)
-        return Response(SalesInvoiceSerializer(queryset.order_by("-document_date", "-created_at"), many=True, context={"organization_id": get_current_org_id()}).data)
+        return paginate_queryset(request, queryset.order_by("-document_date", "-created_at"), SalesInvoiceSerializer, context={"organization_id": get_current_org_id()})
 
     def post(self, request):
         from apps.access.services import has_permission
@@ -86,7 +87,7 @@ class PurchaseBillListCreateView(APIView):
         state = request.query_params.get("status")
         if state:
             queryset = queryset.filter(status=state)
-        return Response(PurchaseBillSerializer(queryset.order_by("-document_date", "-created_at"), many=True, context={"organization_id": get_current_org_id()}).data)
+        return paginate_queryset(request, queryset.order_by("-document_date", "-created_at"), PurchaseBillSerializer, context={"organization_id": get_current_org_id()})
 
     def post(self, request):
         from apps.access.services import has_permission
