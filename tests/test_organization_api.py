@@ -1,4 +1,5 @@
 import pytest
+from django.test import Client
 
 from apps.access.models import Role, RoleAssignment
 from apps.core.tenancy import organization_context
@@ -110,7 +111,7 @@ def test_member_admin_cannot_suspend_the_organizations_last_administrator():
         )
         RoleAssignment.objects.create(user=member, role=limited_admin_role)
 
-    member_client = __import__("django.test", fromlist=["Client"]).Client()
+    member_client = Client()
     member_client.force_login(member)
     owner_membership = Membership.objects.get(user__email="owner@example.com", organization_id=organization_id)
     response = call(
