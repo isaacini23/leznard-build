@@ -264,7 +264,13 @@ class MaterialRequestQueueView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        if not _has(request.user, "construction.material_request.view"):
+        if not (
+            _has(request.user, "construction.material_request.view")
+            and (
+                _has(request.user, "construction.material_request.fulfil")
+                or _has(request.user, "inventory.store.manage")
+            )
+        ):
             return Response(status=403)
         stores = Store.objects.all()
         if not _has(request.user, "inventory.store.manage"):
