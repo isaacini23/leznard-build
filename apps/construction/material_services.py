@@ -12,6 +12,7 @@ from apps.inventory.stock_models import StockMovement, StockMovementLine
 from apps.organizations.models import Organization
 from apps.inventory.stock_services import create_stock_movement, post_stock_movement
 
+from .models import ProjectSite
 from .material_models import (
     ProjectSiteStore,
     SiteMaterialFulfilment,
@@ -80,6 +81,10 @@ def create_material_request(
     if not lines:
         raise ValidationError({"lines": "Add at least one material line."})
     with organization_context(organization.pk):
+        if site.status != ProjectSite.Status.ACTIVE:
+            raise ValidationError({"site": "Material requests can only be created for active project sites."})
+        if not store.is_active or store.store_type != Store.StoreType.PROJECT_SITE:
+            raise ValidationError({"store": "Choose an active project-site store."})
         assignment = ProjectSiteStore.objects.filter(
             organization_id=organization.pk, site=site, store=store, is_active=True
         ).first()
@@ -204,6 +209,8 @@ def fulfil_material_request(
             SiteMaterialRequest.Status.PARTIALLY_FULFILLED,
         ):
             raise ValidationError({"status": "Only approved material requests can be fulfilled."})
+        if not request.store.is_active:
+            raise ValidationError({"store": "The linked site store is inactive and cannot issue materials."})
         if not lines:
             raise ValidationError({"lines": "Add at least one fulfilment line."})
         request_lines = {
