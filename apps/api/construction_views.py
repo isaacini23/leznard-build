@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.access.drf import require
+from apps.api.pagination import paginate_queryset
 from apps.construction import reports, services
 from apps.construction.models import (
     BillItem,
@@ -141,7 +142,7 @@ class ProjectListView(_Base):
         qs = Project.objects.select_related("client")
         if request.query_params.get("status"):
             qs = qs.filter(status=request.query_params["status"])
-        return Response(ProjectSerializer(qs, many=True).data)
+        return paginate_queryset(request, qs, ProjectSerializer)
 
     def post(self, request):
         serializer = ProjectSerializer(data=request.data)

@@ -13,6 +13,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.access.drf import require
+from apps.api.pagination import paginate_queryset
 from apps.contacts.models import Contact
 from apps.properties import services
 from apps.properties.models import (
@@ -286,7 +287,7 @@ class PropertyListCreateView(_Base):
             value = request.query_params.get(field)
             if value:
                 qs = qs.filter(**{field: value})
-        return Response(PropertySerializer(qs, many=True).data)
+        return paginate_queryset(request, qs, PropertySerializer)
 
     def post(self, request):
         serializer = PropertySerializer(data=request.data)
@@ -346,7 +347,7 @@ class UnitListView(_Base):
             qs = qs.filter(unit_type=params["unit_type"])
         if params.get("available") == "1":
             qs = qs.filter(occupancy_status=Unit.Occupancy.VACANT, property__status="active")
-        return Response(UnitSerializer(qs, many=True).data)
+        return paginate_queryset(request, qs, UnitSerializer)
 
 
 class UnitDetailView(_Detail):
@@ -533,7 +534,7 @@ class TenancyListCreateView(_Base):
         for param, field in (("unit", "unit_id"), ("tenant", "tenant_id"), ("status", "status")):
             if params.get(param):
                 qs = qs.filter(**{field: params[param]})
-        return Response(TenancySerializer(qs, many=True).data)
+        return paginate_queryset(request, qs, TenancySerializer)
 
     def post(self, request):
         serializer = TenancySerializer(data=request.data)

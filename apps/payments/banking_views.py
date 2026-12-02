@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.access.services import has_permission
+from apps.api.pagination import paginate_data, paginate_queryset
 from apps.accounting.models import Account, JournalLine
 from apps.core.tenancy import get_current_org_id
 from .models import BankAccount, BankReconciliation, BankTransaction
@@ -93,7 +94,7 @@ class BankAccountListCreateView(APIView):
         if not has_permission(request.user, "banking.account.view", get_current_org_id()):
             return Response({"detail": "Permission denied."}, status=403)
         rows = BankAccount.objects.select_related("ledger_account").order_by("name")
-        return Response([_bank_account_payload(row) for row in rows])
+        return paginate_data(request, rows, _bank_account_payload)
 
     def post(self, request):
         if not has_permission(request.user, "banking.account.manage", get_current_org_id()):
@@ -189,13 +190,13 @@ class BankTransactionListView(APIView):
             rows = rows.filter(bank_account_id=account_id)
         if state:
             rows = rows.filter(status=state)
-        return Response([{
+        return paginate_data(request, rows, lambda row: {
             "id": str(row.pk), "bank_account_id": str(row.bank_account_id),
             "date": row.transaction_date, "description": row.description,
             "reference": row.reference, "amount": str(row.amount),
             "status": row.status,
             "matched_journal_line_id": str(row.matched_journal_line_id) if row.matched_journal_line_id else None,
-        } for row in rows])
+        })
 
 
 class BankStatementImportView(APIView):
@@ -246,13 +247,13 @@ class BankReconciliationListCreateView(APIView):
         if not has_permission(request.user, "banking.reconciliation.view", get_current_org_id()):
             return Response({"detail": "Permission denied."}, status=403)
         rows = BankReconciliation.objects.select_related("bank_account").all()
-        return Response([{
+        return paginate_data(request, rows, lambda row: {
             "id": str(row.pk), "bank_account_id": str(row.bank_account_id),
             "bank_account_name": row.bank_account.name,
             "start_date": row.start_date, "end_date": row.end_date,
             "statement_closing_balance": str(row.statement_closing_balance),
             "status": row.status,
-        } for row in rows])
+        })
 
     def post(self, request):
         if not has_permission(request.user, "banking.reconciliation.manage", get_current_org_id()):

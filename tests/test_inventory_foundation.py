@@ -121,7 +121,7 @@ def test_api_requires_permissions_and_keeps_catalogue_tenant_scoped(client, user
     assign_permissions(user_a, org_a, ["inventory.category.view"])
     response = client.get(url, HTTP_X_ORGANIZATION_ID=str(org_a.id))
     assert response.status_code == 200
-    assert [row["code"] for row in response.json()] == ["ALPHA"]
+    assert [row["code"] for row in response.json()["results"]] == ["ALPHA"]
     denied = client.post(
         url, data='{"name":"Forbidden","code":"NO"}', content_type="application/json",
         HTTP_X_ORGANIZATION_ID=str(org_a.id),

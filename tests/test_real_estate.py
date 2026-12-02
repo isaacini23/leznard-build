@@ -28,9 +28,9 @@ def test_buildings_and_unit_details_and_availability_filter():
     assert u1.status_code == 201, u1.content
     u2 = call(c, "post", url, org, {"label": "A2", "unit_type": "flat"}).json()
     call(c, "patch", f"/api/v1/units/{u2['id']}/", org, {"occupancy_status": "maintenance"})
-    vacant = call(c, "get", "/api/v1/units/?available=1", org).json()
+    vacant = call(c, "get", "/api/v1/units/?available=1", org).json()["results"]
     assert [u["label"] for u in vacant] == ["A1"]
-    assert len(call(c, "get", f"/api/v1/units/?building={b.json()['id']}", org).json()) == 1
+    assert len(call(c, "get", f"/api/v1/units/?building={b.json()['id']}", org).json()["results"]) == 1
     # a building from another property is refused
     other = make_property(c, org, "Other").json()
     ou = call(c, "post", f"/api/v1/properties/{other['id']}/units/", org,
@@ -97,7 +97,7 @@ def test_tenancy_lifecycle_updates_unit_occupancy():
     assert end.status_code == 200 and end.json()["status"] == "ended"
     after = call(c, "get", f"/api/v1/units/{unit['id']}/", org).json()
     assert after["occupancy_status"] == "vacant" and after["available_from"] == "2026-11-30"
-    assert call(c, "get", f"/api/v1/tenancies/?status=active", org).json() == []
+    assert call(c, "get", f"/api/v1/tenancies/?status=active", org).json()["results"] == []
 
 
 def test_tenancy_requires_tenant_role_and_same_company_unit():
