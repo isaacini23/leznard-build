@@ -128,6 +128,17 @@ def test_site_material_request_fulfilment_return_and_idempotency():
     assert repeated_return.status_code == 201
     assert repeated_return.json()["id"] == returned.json()["id"]
 
+    fulfilment_history = call(
+        client, "get", f"/api/v1/material-requests/{request['id']}/fulfil/", org_id
+    )
+    return_history = call(
+        client, "get", f"/api/v1/material-requests/{request['id']}/returns/", org_id
+    )
+    assert fulfilment_history.status_code == 200
+    assert len(fulfilment_history.json()) == 2
+    assert return_history.status_code == 200
+    assert len(return_history.json()) == 1
+
     detail = call(client, "get", f"/api/v1/material-requests/{request['id']}/", org_id)
     assert detail.status_code == 200
     line = detail.json()["lines"][0]
