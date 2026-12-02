@@ -44,7 +44,6 @@ class ProjectSiteStore(_MaterialTenantModel):
     class Meta:
         ordering = ["site__site_code", "store__code"]
         constraints = [
-            models.UniqueConstraint(fields=["site", "store"], name="construction_site_store_uniq"),
             models.UniqueConstraint(
                 fields=["site"], condition=Q(is_default=True, is_active=True),
                 name="construction_site_one_default_store",
