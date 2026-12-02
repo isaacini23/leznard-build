@@ -35,6 +35,10 @@ class CustomerSupplierReportAPITests(TestCase):
             self.bank = Account.objects.get(account_type=Account.AccountType.BANK)
             self.revenue = Account.objects.get(account_type=Account.AccountType.SALES_REVENUE)
             self.expense = Account.objects.get(account_type=Account.AccountType.OTHER_EXPENSE)
+        with organization_context(self.other_org.pk):
+            create_default_roles(self.other_org)
+            Membership.objects.create(user=self.user, organization=self.other_org, status=Membership.Status.ACTIVE)
+            RoleAssignment.objects.create(user=self.user, role=Role.objects.get(name="Administrator"))
         self.client = APIClient()
         self.client.force_authenticate(self.user)
 
