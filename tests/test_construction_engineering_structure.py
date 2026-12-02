@@ -132,7 +132,10 @@ def test_engineering_structure_is_tenant_scoped_and_permissions_are_separate_fro
     assert hidden.status_code == 404
     from apps.access.services import has_permission
     from apps.accounts.models import User
+    from apps.core.tenancy import organization_context
+
     staff_client(org_b, "Accountant", "engineering-accountant@example.com")
     user = User.objects.get(email="engineering-accountant@example.com")
-    assert has_permission(user, "construction.engineering.structure.view", organization_id=org_b)
-    assert not has_permission(user, "construction.engineering.structure.manage", organization_id=org_b.pk)
+    with organization_context(org_b):
+        assert has_permission(user, "construction.engineering.structure.view", organization_id=org_b)
+        assert not has_permission(user, "construction.engineering.structure.manage", organization_id=org_b.pk)
