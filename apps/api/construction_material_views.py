@@ -1,0 +1,387 @@
+"""HTTP API for project-site material requests, fulfilments and returns."""
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import IntegrityError, transaction
+from rest_framework import serializers, status
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.access.drf import require
+from apps.access.services import has_permission
+from apps.construction.material_models import (
+    ProjectSiteStore, SiteMaterialFulfilment, SiteMaterialRequest,
+    SiteMaterialReturn,
+)
+from apps.construction.material_services import (
+    approve_material_request, create_material_request, fulfil_material_request,
+    reject_material_request, return_materials, submit_material_request,
+)
+from apps.construction.models import BillItem, ProjectSite
+from apps.core.tenancy import get_current_org_id
+from apps.inventory.models import InventoryItem, Store, StoreUserAccess
+from apps.organizations.models import Organization
+
+
+def _has(user, code):
+    return has_permission(user, code, organization_id=get_current_org_id())
+
+
+def _site_queryset(user):
+    rows = ProjectSite.objects.select_related("project", "site_manager")
+    if (
+        _has(user, "construction.site.view_all")
+        or _has(user, "construction.site.manage")
+        or _has(user, "construction.project.manage")
+    ):
+        return rows
+    return rows.filter(site_manager=user)
+
+
+def _can_write_site(site, user):
+    return (
+        _has(user, "construction.site.manage")
+        or _has(user, "construction.project.manage")
+        or site.site_manager_id == user.pk
+    )
+
+
+def _can_store(user, store):
+    if _has(user, "inventory.store.manage"):
+        return True
+    return StoreUserAccess.objects.filter(
+        store=store, user=user, can_view=True
+    ).exists()
+
+
+def _error(exc):
+    if isinstance(exc, DjangoValidationError):
+        detail = exc.message_dict if hasattr(exc, "message_dict") else exc.messages
+        return Response({"error": {"details": detail}}, status=status.HTTP_400_BAD_REQUEST)
+    if isinstance(exc, IntegrityError):
+        return Response(
+            {"error": {"details": ["The request conflicts with an existing material or stock record."]}},
+            status=status.HTTP_409_CONFLICT,
+        )
+    raise exc
+
+
+def _run(call):
+    try:
+        with transaction.atomic():
+            return call(), None
+    except (DjangoValidationError, IntegrityError) as exc:
+        return None, _error(exc)
+
+
+class MaterialRequestLineInputSerializer(serializers.Serializer):
+    item = serializers.UUIDField()
+    boq_item = serializers.UUIDField(required=False, allow_null=True)
+    requested_quantity = serializers.DecimalField(max_digits=20, decimal_places=6, min_value=0.000001)
+
+
+class MaterialRequestCreateSerializer(serializers.Serializer):
+    store = serializers.UUIDField()
+    request_date = serializers.DateField(required=False)
+    required_date = serializers.DateField(required=False, allow_null=True)
+    notes = serializers.CharField(required=False, allow_blank=True)
+    lines = MaterialRequestLineInputSerializer(many=True, allow_empty=False)
+
+
+class MaterialRequestLineReadSerializer(serializers.ModelSerializer):
+    item_sku = serializers.CharField(source="item.sku", read_only=True)
+    item_name = serializers.CharField(source="item.name", read_only=True)
+    boq_item_no = serializers.CharField(source="boq_item.item_no", read_only=True, allow_null=True)
+    issued_quantity = serializers.DecimalField(max_digits=20, decimal_places=6, read_only=True)
+    returned_quantity = serializers.DecimalField(max_digits=20, decimal_places=6, read_only=True)
+    outstanding_quantity = serializers.DecimalField(max_digits=20, decimal_places=6, read_only=True)
+    on_site_quantity = serializers.DecimalField(max_digits=20, decimal_places=6, read_only=True)
+
+    class Meta:
+        model = __import__("apps.construction.material_models", fromlist=["SiteMaterialRequestLine"]).SiteMaterialRequestLine
+        fields = [
+            "id", "item", "item_sku", "item_name", "boq_item", "boq_item_no",
+            "requested_quantity", "approved_quantity", "issued_quantity",
+            "returned_quantity", "outstanding_quantity", "on_site_quantity",
+        ]
+
+
+class MaterialRequestReadSerializer(serializers.ModelSerializer):
+    site_code = serializers.CharField(source="site.site_code", read_only=True)
+    project_code = serializers.CharField(source="site.project.code", read_only=True)
+    store_code = serializers.CharField(source="store.code", read_only=True)
+    lines = MaterialRequestLineReadSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = SiteMaterialRequest
+        fields = [
+            "id", "request_number", "site", "site_code", "project_code",
+            "store", "store_code", "request_date", "required_date", "requested_by",
+            "status", "approved_by", "approved_at", "rejected_by", "rejected_at",
+            "decision_notes", "notes", "lines", "created_at", "updated_at",
+        ]
+
+
+class MaterialApprovalLineSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    approved_quantity = serializers.DecimalField(max_digits=20, decimal_places=6, min_value=0)
+
+
+class MaterialApprovalSerializer(serializers.Serializer):
+    lines = MaterialApprovalLineSerializer(many=True, required=False)
+    notes = serializers.CharField(required=False, allow_blank=True)
+
+
+class MaterialDecisionSerializer(serializers.Serializer):
+    reason = serializers.CharField()
+
+
+class MaterialActionLineSerializer(serializers.Serializer):
+    request_line = serializers.UUIDField()
+    quantity = serializers.DecimalField(max_digits=20, decimal_places=6, min_value=0.000001)
+
+
+class MaterialFulfilmentCreateSerializer(serializers.Serializer):
+    idempotency_key = serializers.CharField(max_length=80)
+    fulfilment_date = serializers.DateField(required=False)
+    reference = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    lines = MaterialActionLineSerializer(many=True, allow_empty=False)
+
+
+class MaterialReturnCreateSerializer(serializers.Serializer):
+    idempotency_key = serializers.CharField(max_length=80)
+    return_date = serializers.DateField(required=False)
+    reference = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    lines = MaterialActionLineSerializer(many=True, allow_empty=False)
+
+
+class ProjectSiteStoreSerializer(serializers.ModelSerializer):
+    store_code = serializers.CharField(source="store.code", read_only=True)
+    store_name = serializers.CharField(source="store.name", read_only=True)
+
+    class Meta:
+        model = ProjectSiteStore
+        fields = ["id", "site", "store", "store_code", "store_name", "is_default", "is_active"]
+        read_only_fields = ["id", "site", "store_code", "store_name", "is_active"]
+
+
+class ProjectSiteStoresView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, site_id):
+        if not _has(request.user, "construction.material_request.view"):
+            return Response(status=403)
+        site = _site_queryset(request.user).filter(pk=site_id).first()
+        if site is None:
+            return Response(status=404)
+        rows = ProjectSiteStore.objects.filter(site=site, is_active=True).select_related("store")
+        return Response(ProjectSiteStoreSerializer(rows, many=True).data)
+
+    def post(self, request, site_id):
+        if not _has(request.user, "construction.site_store.manage"):
+            return Response(status=403)
+        site = ProjectSite.objects.filter(pk=site_id).first()
+        if site is None:
+            return Response(status=404)
+        serializer = serializers.Serializer(data=request.data)
+        serializer.fields["store"] = serializers.UUIDField()
+        serializer.fields["is_default"] = serializers.BooleanField(required=False, default=False)
+        serializer.is_valid(raise_exception=True)
+        store = Store.objects.filter(
+            pk=serializer.validated_data["store"], is_active=True,
+            store_type=Store.StoreType.PROJECT_SITE,
+        ).first()
+        if store is None:
+            return Response({"error": {"message": "An active project-site store was not found."}}, status=404)
+        assignment, error = _run(lambda: ProjectSiteStore.objects.create(
+            site=site, store=store,
+            is_default=serializer.validated_data["is_default"],
+        ))
+        return error or Response(ProjectSiteStoreSerializer(assignment).data, status=201)
+
+
+class SiteMaterialRequestListCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, site_id):
+        if not _has(request.user, "construction.material_request.view"):
+            return Response(status=403)
+        site = _site_queryset(request.user).filter(pk=site_id).first()
+        if site is None:
+            return Response(status=404)
+        rows = SiteMaterialRequest.objects.filter(site=site).select_related(
+            "site", "site__project", "store"
+        ).prefetch_related("lines", "lines__item", "lines__boq_item")
+        return Response(MaterialRequestReadSerializer(rows, many=True).data)
+
+    def post(self, request, site_id):
+        if not _has(request.user, "construction.material_request.create"):
+            return Response(status=403)
+        site = _site_queryset(request.user).filter(pk=site_id).first()
+        if site is None or not _can_write_site(site, request.user):
+            return Response(status=404)
+        serializer = MaterialRequestCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        store = Store.objects.filter(pk=data["store"], is_active=True).first()
+        if store is None:
+            return Response({"error": {"message": "The selected store is unavailable."}}, status=404)
+        lines = []
+        for row in data["lines"]:
+            item = InventoryItem.objects.filter(pk=row["item"], is_active=True).first()
+            if item is None:
+                return Response({"error": {"message": "An active inventory item was not found."}}, status=404)
+            boq_item = None
+            if row.get("boq_item"):
+                boq_item = BillItem.objects.filter(pk=row["boq_item"], project=site.project).first()
+                if boq_item is None:
+                    return Response({"error": {"message": "The BOQ item is not part of this site's project."}}, status=404)
+            lines.append({
+                "item": item, "boq_item": boq_item,
+                "requested_quantity": row["requested_quantity"],
+            })
+        organization = Organization.objects.get(pk=get_current_org_id())
+        created, error = _run(lambda: create_material_request(
+            organization, site=site, store=store, requested_by=request.user,
+            request_date=data.get("request_date"), required_date=data.get("required_date"),
+            notes=data.get("notes", ""), lines=lines,
+        ))
+        if error:
+            return error
+        created = SiteMaterialRequest.objects.select_related(
+            "site", "site__project", "store"
+        ).prefetch_related("lines", "lines__item", "lines__boq_item").get(pk=created.pk)
+        return Response(MaterialRequestReadSerializer(created).data, status=201)
+
+
+class MaterialRequestDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        if not _has(request.user, "construction.material_request.view"):
+            return Response(status=403)
+        row = SiteMaterialRequest.objects.filter(
+            pk=pk, site__in=_site_queryset(request.user)
+        ).select_related("site", "site__project", "store").prefetch_related(
+            "lines", "lines__item", "lines__boq_item"
+        ).first()
+        return Response(MaterialRequestReadSerializer(row).data) if row else Response(status=404)
+
+
+class MaterialRequestSubmitView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        if not _has(request.user, "construction.material_request.create"):
+            return Response(status=403)
+        row = SiteMaterialRequest.objects.filter(pk=pk, site__in=_site_queryset(request.user)).first()
+        if row is None or not _can_write_site(row.site, request.user):
+            return Response(status=404)
+        saved, error = _run(lambda: submit_material_request(pk, submitted_by=request.user))
+        if error:
+            return error
+        return Response(MaterialRequestReadSerializer(saved).data)
+
+
+class MaterialRequestApproveView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        if not _has(request.user, "construction.material_request.approve"):
+            return Response(status=403)
+        row = SiteMaterialRequest.objects.filter(pk=pk).first()
+        if row is None:
+            return Response(status=404)
+        serializer = MaterialApprovalSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        quantities = {
+            str(line["id"]): line["approved_quantity"]
+            for line in serializer.validated_data.get("lines", [])
+        }
+        saved, error = _run(lambda: approve_material_request(
+            pk, approved_by=request.user, approved_quantities=quantities,
+            notes=serializer.validated_data.get("notes", ""),
+        ))
+        if error:
+            return error
+        return Response(MaterialRequestReadSerializer(saved).data)
+
+
+class MaterialRequestRejectView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        if not _has(request.user, "construction.material_request.approve"):
+            return Response(status=403)
+        row = SiteMaterialRequest.objects.filter(pk=pk).first()
+        if row is None:
+            return Response(status=404)
+        serializer = MaterialDecisionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        saved, error = _run(lambda: reject_material_request(
+            pk, rejected_by=request.user, reason=serializer.validated_data["reason"]
+        ))
+        if error:
+            return error
+        return Response(MaterialRequestReadSerializer(saved).data)
+
+
+class MaterialRequestFulfilView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        if not _has(request.user, "construction.material_request.fulfil"):
+            return Response(status=403)
+        row = SiteMaterialRequest.objects.select_related("store").filter(pk=pk).first()
+        if row is None or not _can_store(request.user, row.store):
+            return Response(status=404)
+        serializer = MaterialFulfilmentCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        saved, error = _run(lambda: fulfil_material_request(
+            pk, fulfilled_by=request.user, idempotency_key=data["idempotency_key"],
+            fulfilment_date=data.get("fulfilment_date"), reference=data.get("reference", ""),
+            lines=data["lines"],
+        ))
+        if error:
+            return error
+        return Response({
+            "id": str(saved.pk), "request": str(saved.request_id),
+            "reference": saved.reference, "stock_movement": str(saved.stock_movement_id),
+            "fulfilled_by": str(saved.fulfilled_by_id), "fulfilled_at": saved.fulfilled_at,
+            "lines": [{
+                "request_line": str(line.request_line_id), "quantity": str(line.quantity),
+                "stock_movement_line": str(line.stock_movement_line_id),
+            } for line in saved.lines.all()],
+        }, status=201)
+
+
+class MaterialRequestReturnView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        if not _has(request.user, "construction.material_return.create"):
+            return Response(status=403)
+        row = SiteMaterialRequest.objects.select_related("site", "store").filter(
+            pk=pk, site__in=_site_queryset(request.user)
+        ).first()
+        if row is None or not _can_write_site(row.site, request.user):
+            return Response(status=404)
+        serializer = MaterialReturnCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        saved, error = _run(lambda: return_materials(
+            pk, returned_by=request.user, idempotency_key=data["idempotency_key"],
+            return_date=data.get("return_date"), reference=data.get("reference", ""),
+            lines=data["lines"],
+        ))
+        if error:
+            return error
+        return Response({
+            "id": str(saved.pk), "request": str(saved.request_id),
+            "reference": saved.reference, "stock_movement": str(saved.stock_movement_id),
+            "returned_by": str(saved.returned_by_id), "returned_at": saved.returned_at,
+            "lines": [{
+                "request_line": str(line.request_line_id), "quantity": str(line.quantity),
+                "stock_movement_line": str(line.stock_movement_line_id),
+            } for line in saved.lines.all()],
+        }, status=201)
