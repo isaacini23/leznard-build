@@ -43,10 +43,11 @@ def test_receipt_issue_and_transfer_create_signed_immutable_ledger(org_a, user_a
     post_stock_movement(transfer, posted_by=user_a)
     assert stock_balance(item, store_a) == Decimal("75.000000")
     assert stock_balance(item, store_b) == Decimal("25.000000")
-    assert StockLedgerEntry.objects.count() == 3
-    entry = StockLedgerEntry.objects.first()
-    with pytest.raises(ValidationError):
-        entry.delete()
+    with organization_context(org_a.id):
+        assert StockLedgerEntry.objects.count() == 3
+        entry = StockLedgerEntry.objects.first()
+        with pytest.raises(ValidationError):
+            entry.delete()
 
 
 @pytest.mark.django_db
@@ -73,8 +74,10 @@ def test_issue_cannot_make_stock_negative_and_duplicate_post_is_rejected(org_a, 
             lines=[{"item": item, "quantity": "3", "from_store": store_a}],
         ), posted_by=user_a
     )
+    with organization_context(org_a.id):
+        posted_issue = StockMovement.objects.get(idempotency_key="i-003")
     with pytest.raises(ValidationError):
-        post_stock_movement(StockMovement.objects.get(idempotency_key="i-003"), posted_by=user_a)
+        post_stock_movement(posted_issue, posted_by=user_a)
 
 
 @pytest.mark.django_db
