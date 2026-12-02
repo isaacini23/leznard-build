@@ -9,6 +9,7 @@ from django.utils import timezone
 from apps.core.tenancy import organization_context
 from apps.inventory.models import InventoryItem, Store
 from apps.inventory.stock_models import StockMovement, StockMovementLine
+from apps.organizations.models import Organization
 from apps.inventory.stock_services import create_stock_movement, post_stock_movement
 
 from .material_models import (
@@ -230,11 +231,11 @@ def fulfil_material_request(
             })
             fulfilment_rows.append((request_line, quantity))
         movement = create_stock_movement(
-            OrganizationProxy(request.organization_id),
+            Organization.objects.get(pk=request.organization_id),
             movement_type=StockMovement.MovementType.ISSUE,
             movement_date=fulfilment_date or timezone.localdate(),
             created_by=fulfilled_by,
-            idempotency_key=f"site-material-fulfil:{idempotency_key}",
+            idempotency_key=f"mat-fulfil:{idempotency_key}",
             reference=reference or f"{request.request_number}-ISS",
             reason=f"Fulfilment of construction material request {request.request_number}",
             lines=movement_lines,
@@ -313,7 +314,7 @@ def return_materials(
             movement_type=StockMovement.MovementType.RECEIPT,
             movement_date=return_date or timezone.localdate(),
             created_by=returned_by,
-            idempotency_key=f"site-material-return:{idempotency_key}",
+            idempotency_key=f"mat-return:{idempotency_key}",
             reference=reference or f"{request.request_number}-RET",
             reason=f"Return against construction material request {request.request_number}",
             lines=movement_lines,
@@ -334,9 +335,3 @@ def return_materials(
             )
         return material_return
 
-
-class OrganizationProxy:
-    """Small adapter allowing stock services to receive an organization primary key."""
-
-    def __init__(self, pk):
-        self.pk = pk
