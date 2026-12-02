@@ -297,3 +297,33 @@ def test_site_manager_and_store_keeper_permissions_are_site_and_store_scoped():
 
     hidden = call(site_manager_client, "get", "/api/v1/material-requests/", org_id)
     assert hidden.status_code == 403
+
+    other_site_response = call(owner_client, "post", f"/api/v1/projects/{project['id']}/sites/", org_id, {
+        "site_code": "SOUTH", "name": "South Site", "site_type": "road",
+    })
+    assert other_site_response.status_code == 201, other_site_response.content
+    other_site = other_site_response.json()
+    assert call(
+        site_manager_client, "get",
+        f"/api/v1/project-sites/{other_site['id']}/material-requests/", org_id,
+    ).status_code == 404
+
+    with organization_context(org_id):
+        other_store = Store.objects.create(
+            code="SOUTH-STORE", name="South Site Store",
+            store_type=Store.StoreType.PROJECT_SITE,
+        )
+        ProjectSiteStore.objects.create(site_id=other_site["id"], store=other_store, is_default=True)
+    other_request = _create_request(owner_client, org_id, other_site, item, other_store, boq, "2")
+    call(owner_client, "post", f"/api/v1/material-requests/{other_request['id']}/submit/", org_id, {})
+    call(owner_client, "post", f"/api/v1/material-requests/{other_request['id']}/approve/", org_id, {})
+    queue_after_other_site = call(store_keeper_client, "get", "/api/v1/material-requests/", org_id)
+    assert [row["id"] for row in queue_after_other_site.json()] == [request["id"]]
+    denied_other_store = call(
+        store_keeper_client, "post",
+        f"/api/v1/material-requests/{other_request['id']}/fulfil/", org_id, {
+            "idempotency_key": "storekeeper-wrong-store",
+            "lines": [{"request_line": other_request["lines"][0]["id"], "quantity": "1"}],
+        },
+    )
+    assert denied_other_store.status_code == 404
