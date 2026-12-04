@@ -5,7 +5,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.core.tenancy import organization_context
-from apps.organizations.models import BusinessTypeChange, Organization
+from apps.organizations.models import BusinessType, BusinessTypeChange, Organization
 
 
 BUSINESS_TYPE_CHANGE_WINDOW = timedelta(days=4)
@@ -14,10 +14,9 @@ BUSINESS_TYPE_CHANGE_WINDOW = timedelta(days=4)
 @transaction.atomic
 def change_business_type(*, organization_id, new_business_type, actor, platform_admin=False, reason=""):
     organization = Organization.objects.select_for_update().get(pk=organization_id)
-    if new_business_type not in Organization._meta.get_field("business_type").choices:
-        valid_values = {value for value, _label in Organization._meta.get_field("business_type").choices}
-        if new_business_type not in valid_values:
-            raise ValidationError({"business_type": "Choose a supported business type."})
+    valid_values = {value for value, _label in BusinessType.choices}
+    if new_business_type not in valid_values:
+        raise ValidationError({"business_type": "Choose a supported business type."})
 
     if new_business_type == organization.business_type:
         return organization
