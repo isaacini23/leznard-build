@@ -3,6 +3,7 @@ from rest_framework import serializers
 
 from apps.access.permissions import ACCOUNTANT_GRANTABLE_PERMISSIONS
 from apps.accounts.models import User
+from apps.organizations.models import BusinessType
 
 
 class RegisterSerializer(serializers.Serializer):
@@ -10,6 +11,7 @@ class RegisterSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True, trim_whitespace=False)
     full_name = serializers.CharField(max_length=200)
     company_name = serializers.CharField(max_length=200)
+    business_type = serializers.ChoiceField(choices=BusinessType.choices, default=BusinessType.GENERAL_BUSINESS)
 
     def validate_email(self, value):
         value = value.lower()
@@ -71,6 +73,7 @@ class CreateCompanySerializer(serializers.Serializer):
     company_name = serializers.CharField(max_length=200)
     country = serializers.CharField(max_length=2, default="NG")
     base_currency = serializers.CharField(max_length=3, default="NGN")
+    business_type = serializers.ChoiceField(choices=BusinessType.choices, default=BusinessType.GENERAL_BUSINESS)
 
 
 class MemberInvitationSerializer(serializers.Serializer):
