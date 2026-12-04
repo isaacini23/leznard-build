@@ -75,7 +75,7 @@ class Migration(migrations.Migration):
                 )),
                 ("organization", models.ForeignKey(
                     on_delete=django.db.models.deletion.PROTECT,
-                    related_name="+", to="organizations.organization"
+                    related_name="+", editable=False, to="organizations.organization"
                 )),
             ],
             options={"ordering": ("-created_at",)},
