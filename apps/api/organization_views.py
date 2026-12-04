@@ -127,12 +127,16 @@ class OrganizationProfileView(APIView):
             if requested_business_type:
                 type_serializer = serializers.ChoiceField(choices=BusinessType.choices)
                 validated_type = type_serializer.run_validation(requested_business_type)
-                organization = change_business_type(
-                    organization_id=organization.id,
-                    new_business_type=validated_type,
-                    actor=request.user,
-                    reason=reason,
-                )
+                try:
+                    organization = change_business_type(
+                        organization_id=organization.id,
+                        new_business_type=validated_type,
+                        actor=request.user,
+                        reason=reason,
+                    )
+                except DjangoValidationError as exc:
+                    detail = getattr(exc, "message_dict", None) or getattr(exc, "messages", [str(exc)])
+                    raise serializers.ValidationError(detail)
         return Response(OrganizationProfileSerializer(organization).data)
 
 
@@ -174,6 +178,9 @@ class PlatformOrganizationBusinessTypeView(APIView):
                 platform_admin=True,
                 reason=serializer.validated_data.get("reason", ""),
             )
+        except DjangoValidationError as exc:
+            detail = getattr(exc, "message_dict", None) or getattr(exc, "messages", [str(exc)])
+            raise serializers.ValidationError(detail)
         except Organization.DoesNotExist:
             return Response({"detail": "Organization not found."}, status=404)
         return Response({
