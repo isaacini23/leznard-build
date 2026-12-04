@@ -21,6 +21,8 @@ The Next.js rewrite proxies `/api/v1/*` to `LEZNARD_BACKEND_URL`, keeping the br
 ## Connected API behavior in this batch
 
 - `POST /api/v1/login/` authenticates with the Django session and returns the user's organizations.
+- `GET /api/v1/me/` restores an existing session when the app is refreshed.
+- `/register` creates a user and first company workspace through `POST /api/v1/register/`, then redirects into the authenticated workspace selector.
 - The workspace selector displays only organizations returned by the authenticated API.
 - Selecting an organization sends its ID as `X-Organization-ID` on subsequent requests.
 - The connected workspace requests `/me/`, `/organizations/current/`, `/properties/`, `/units/`, `/tenancies/`, `/sales-invoices/`, `/purchase-bills/` and `/bank-accounts/`.
