@@ -1,5 +1,5 @@
-from django.db import transaction
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from rest_framework import serializers, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import PermissionDenied
@@ -115,7 +115,8 @@ class OrganizationProfileView(APIView):
             return Response({"detail": "Select an organization first."}, status=400)
         payload = request.data.copy()
         requested_business_type = payload.pop("business_type", None)
-        reason = payload.pop("business_type_reason", "")
+        payload.pop("business_type_reason", None)
+        reason = request.data.get("business_type_reason", "")
         if isinstance(requested_business_type, list):
             requested_business_type = requested_business_type[0] if requested_business_type else None
         serializer = OrganizationProfileSerializer(
