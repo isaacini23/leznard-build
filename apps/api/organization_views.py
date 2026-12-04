@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import PermissionDenied
@@ -10,7 +11,8 @@ from apps.access.models import Role, RoleAssignment
 from apps.access.permissions import ALL
 from apps.access.services import get_permissions
 from apps.core.tenancy import get_current_org_id
-from apps.organizations.models import Membership, Organization
+from apps.organizations.models import BusinessType, BusinessTypeChange, Membership, Organization
+from apps.organizations.services import change_business_type
 
 
 class OrganizationProfileSerializer(serializers.ModelSerializer):
@@ -23,8 +25,10 @@ class OrganizationProfileSerializer(serializers.ModelSerializer):
             "country",
             "base_currency",
             "fiscal_year_start_month",
+            "business_type",
+            "business_type_registered_at",
         )
-        read_only_fields = ("id",)
+        read_only_fields = ("id", "business_type", "business_type_registered_at")
 
     def validate_country(self, value):
         value = value.strip().upper()
@@ -104,12 +108,75 @@ class OrganizationProfileView(APIView):
         organization = self.get_object()
         if organization is None:
             return Response({"detail": "Select an organization first."}, status=400)
+        payload = request.data.copy()
+        requested_business_type = payload.pop("business_type", None)
+        reason = payload.pop("business_type_reason", "")
+        if isinstance(requested_business_type, list):
+            requested_business_type = requested_business_type[0] if requested_business_type else None
         serializer = OrganizationProfileSerializer(
-            organization, data=request.data, partial=True
+            organization, data=payload, partial=True
         )
         serializer.is_valid(raise_exception=True)
-        organization = serializer.save()
+        with transaction.atomic():
+            organization = serializer.save()
+            if requested_business_type:
+                type_serializer = serializers.ChoiceField(choices=BusinessType.choices)
+                validated_type = type_serializer.run_validation(requested_business_type)
+                organization = change_business_type(
+                    organization_id=organization.id,
+                    new_business_type=validated_type,
+                    actor=request.user,
+                    reason=reason,
+                )
         return Response(OrganizationProfileSerializer(organization).data)
+
+
+class BusinessTypeChangeHistoryView(APIView):
+    permission_classes = [IsAuthenticated, require("access.role.manage")]
+
+    def get(self, request):
+        organization_id = get_current_org_id()
+        if organization_id is None:
+            return Response({"detail": "Select an organization first."}, status=400)
+        history = BusinessTypeChange.objects.select_related("changed_by").order_by("-created_at")
+        return Response([
+            {
+                "id": str(item.id),
+                "previous_business_type": item.previous_business_type,
+                "new_business_type": item.new_business_type,
+                "changed_by": item.changed_by.email if item.changed_by else None,
+                "source": item.source,
+                "reason": item.reason,
+                "changed_at": item.created_at,
+            }
+            for item in history
+        ])
+
+
+class PlatformOrganizationBusinessTypeView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, organization_id):
+        if not request.user.is_superuser:
+            raise PermissionDenied("Only Leznard platform administrators can change a locked business type.")
+        serializer = serializers.Serializer(data=request.data)
+        serializer.fields["business_type"] = serializers.ChoiceField(choices=BusinessType.choices)
+        serializer.fields["reason"] = serializers.CharField(max_length=500, required=False, allow_blank=True)
+        serializer.is_valid(raise_exception=True)
+        try:
+            organization = change_business_type(
+                organization_id=organization_id,
+                new_business_type=serializer.validated_data["business_type"],
+                actor=request.user,
+                platform_admin=True,
+                reason=serializer.validated_data.get("reason", ""),
+            )
+        except Organization.DoesNotExist:
+            return Response({"detail": "Organization not found."}, status=404)
+        return Response({
+            "organization_id": str(organization.id),
+            "business_type": organization.business_type,
+        })
 
 
 class OrganizationMemberListView(APIView):
