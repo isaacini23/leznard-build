@@ -1266,9 +1266,7 @@ export default function App() {
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600">
                     Password
                   </label>
-                  <span className="text-xs text-purple-700 font-medium cursor-pointer hover:underline">
-                    SSO / Passkey
-                  </span>
+                  <span className="text-xs text-slate-400">SSO / Passkey (planned)</span>
                 </div>
                 <input
                   type="password"
@@ -1298,7 +1296,7 @@ export default function App() {
             </p>
 
             <div className="mt-6 pt-5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-              <span>SOC2 Type II • ISO 27001</span>
+              <span>Organization-level access controls</span>
               <span className="text-slate-400">Secure session sign-in</span>
             </div>
           </div>
