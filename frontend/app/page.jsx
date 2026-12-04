@@ -1109,6 +1109,9 @@ export default function App() {
       return grouped;
     }
 
+    // Login and workspace selection render before a tenant is selected.
+    if (!currentTenant) return {};
+
     // Filter enabled modules based on business type and active role/accountant permissions
     let allowedModules = [...currentTenant.enabledModules];
     if (accountantSession) {
@@ -1253,7 +1256,7 @@ export default function App() {
                 disabled={loginBusy}
                 className="w-full py-2.5 px-4 bg-purple-700 hover:bg-purple-800 disabled:opacity-60 text-white font-medium text-sm rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs"
               >
-                {loginBusy ? 'Signing in…' : 'Continue to Workspace Selector'
+                {loginBusy ? 'Signing in…' : 'Continue to Workspace Selector'}
                 <ChevronRight className="w-4 h-4" />
               </button>
             </form>
