@@ -54,7 +54,12 @@ class MeView(APIView):
                 "email": request.user.email,
                 "full_name": request.user.full_name,
                 "organizations": [
-                    {"id": str(m.organization_id), "name": m.organization.name}
+                    {
+                        "id": str(m.organization_id),
+                        "name": m.organization.name,
+                        "business_type": m.organization.business_type,
+                        "business_type_registered_at": m.organization.business_type_registered_at,
+                    }
                     for m in memberships
                 ],
                 "active_organization": str(active) if active else None,
@@ -95,7 +100,12 @@ class RegisterView(APIView):
         return Response(
             {
                 "user": {"id": str(user.id), "email": user.email},
-                "organization": {"id": str(organization.id), "name": organization.name},
+                "organization": {
+                    "id": str(organization.id),
+                    "name": organization.name,
+                    "business_type": organization.business_type,
+                    "business_type_registered_at": organization.business_type_registered_at,
+                },
             },
             status=status.HTTP_201_CREATED,
         )
@@ -303,6 +313,8 @@ class CreateCompanyView(APIView):
                     "name": organization.name,
                     "country": organization.country,
                     "base_currency": organization.base_currency,
+                    "business_type": organization.business_type,
+                    "business_type_registered_at": organization.business_type_registered_at,
                 }
             },
             status=status.HTTP_201_CREATED,
