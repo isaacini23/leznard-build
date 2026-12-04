@@ -136,7 +136,12 @@ class LoginView(APIView):
             {
                 "user": {"id": str(user.id), "email": user.email},
                 "organizations": [
-                    {"id": str(m.organization_id), "name": m.organization.name}
+                    {
+                        "id": str(m.organization_id),
+                        "name": m.organization.name,
+                        "business_type": m.organization.business_type,
+                        "business_type_registered_at": m.organization.business_type_registered_at,
+                    }
                     for m in memberships
                 ],
             }
