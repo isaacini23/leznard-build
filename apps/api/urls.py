@@ -23,6 +23,8 @@ urlpatterns = [
     path("register/", views.RegisterView.as_view()),
     path("organizations/", views.CreateCompanyView.as_view()),
     path("organizations/current/", organization_views.OrganizationProfileView.as_view()),
+    path("organizations/current/business-type-history/", organization_views.BusinessTypeChangeHistoryView.as_view()),
+    path("platform/organizations/<uuid:organization_id>/business-type/", organization_views.PlatformOrganizationBusinessTypeView.as_view()),
     path("organization-members/", organization_views.OrganizationMemberListView.as_view()),
     path("organization-members/<uuid:membership_id>/", organization_views.OrganizationMemberDetailView.as_view()),
     path("login/", views.LoginView.as_view()),
