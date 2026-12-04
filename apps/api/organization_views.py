@@ -48,6 +48,11 @@ class OrganizationProfileSerializer(serializers.ModelSerializer):
         return value
 
 
+class PlatformBusinessTypeChangeSerializer(serializers.Serializer):
+    business_type = serializers.ChoiceField(choices=BusinessType.choices)
+    reason = serializers.CharField(max_length=500, required=False, allow_blank=True)
+
+
 class OrganizationMemberUpdateSerializer(serializers.Serializer):
     status = serializers.ChoiceField(
         choices=(Membership.Status.ACTIVE, Membership.Status.SUSPENDED),
@@ -159,9 +164,7 @@ class PlatformOrganizationBusinessTypeView(APIView):
     def post(self, request, organization_id):
         if not request.user.is_superuser:
             raise PermissionDenied("Only Leznard platform administrators can change a locked business type.")
-        serializer = serializers.Serializer(data=request.data)
-        serializer.fields["business_type"] = serializers.ChoiceField(choices=BusinessType.choices)
-        serializer.fields["reason"] = serializers.CharField(max_length=500, required=False, allow_blank=True)
+        serializer = PlatformBusinessTypeChangeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
             organization = change_business_type(
