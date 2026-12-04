@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import migrations, models
 import django.db.models.deletion
+import uuid
 import django.utils.timezone
 
 
@@ -46,12 +47,12 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name="organization",
             name="business_type_registered_at",
-            field=models.DateTimeField(editable=False),
+            field=models.DateTimeField(default=django.utils.timezone.now, editable=False),
         ),
         migrations.CreateModel(
             name="BusinessTypeChange",
             fields=[
-                ("id", models.UUIDField(default=__import__("uuid").uuid4, editable=False, primary_key=True, serialize=False)),
+                ("id", models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
                 ("created_at", models.DateTimeField(auto_now_add=True)),
                 ("updated_at", models.DateTimeField(auto_now=True)),
                 ("previous_business_type", models.CharField(max_length=32, choices=[
