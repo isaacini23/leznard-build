@@ -1,6 +1,7 @@
 'use client';
 
 import { apiRequest } from '../lib/api';
+import Link from 'next/link';
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   Building2,
@@ -877,6 +878,7 @@ export default function App() {
   const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState('');
   const [loginBusy, setLoginBusy] = useState(false);
+  const [authChecking, setAuthChecking] = useState(true);
   const [activeNav, setActiveNav] = useState('dashboard');
 
   // Accountant Guest Session State (when entering a client workspace from Sterling & Vance LLP)
@@ -1146,9 +1148,36 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  // Restore an existing Django session after refresh or account registration.
+  useEffect(() => {
+    let active = true;
+    apiRequest('/me/')
+      .then((result) => {
+        if (!active) return;
+        setCurrentUser({ email: result.email, full_name: result.full_name });
+        setOrganizations(result.organizations || []);
+        setAuthScreenMode('portal');
+      })
+      .catch(() => {
+        // An unauthenticated visitor should simply see the sign-in screen.
+      })
+      .finally(() => {
+        if (active) setAuthChecking(false);
+      });
+    return () => { active = false; };
+  }, []);
+
   // ==========================================================================
   // 5. AUTHENTICATION & ORGANIZATION PORTAL SCREENS (LOGIN & WORKSPACE PICKER)
   // ==========================================================================
+
+  if (authChecking) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F7F8FA] text-sm text-slate-500">
+        Checking your secure Leznard session…
+      </div>
+    );
+  }
 
   if (authScreenMode === 'login') {
     return (
@@ -1260,6 +1289,13 @@ export default function App() {
                 <ChevronRight className="w-4 h-4" />
               </button>
             </form>
+
+            <p className="mt-5 text-center text-sm text-slate-600">
+              New to Leznard?{' '}
+              <Link href="/register" className="font-semibold text-purple-700 hover:text-purple-900 hover:underline">
+                Create your account
+              </Link>
+            </p>
 
             <div className="mt-6 pt-5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
               <span>SOC2 Type II • ISO 27001</span>
