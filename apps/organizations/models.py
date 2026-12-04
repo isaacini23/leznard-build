@@ -2,6 +2,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 from apps.core.models import TenantModel
 
@@ -28,7 +29,7 @@ class Organization(models.Model):
         default=BusinessType.GENERAL_BUSINESS,
     )
     # Immutable signup anchor; existing organizations are backfilled from created_at.
-    business_type_registered_at = models.DateTimeField(editable=False)
+    business_type_registered_at = models.DateTimeField(default=timezone.now, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
