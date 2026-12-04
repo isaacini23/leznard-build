@@ -4,14 +4,14 @@ from apps.access.models import Role, RoleAssignment
 from apps.access.services import create_default_roles
 from apps.accounts.models import User
 from apps.core.tenancy import organization_context
-from apps.organizations.models import Membership, Organization
+from apps.organizations.models import BusinessType, Membership, Organization
 
 
 @transaction.atomic
-def register_company(*, email, password, full_name, company_name, country="NG", base_currency="NGN"):
+def register_company(*, email, password, full_name, company_name, country="NG", base_currency="NGN", business_type=BusinessType.GENERAL_BUSINESS):
     user = User.objects.create_user(email=email, password=password, full_name=full_name)
     organization = Organization.objects.create(
-        name=company_name, country=country, base_currency=base_currency
+        name=company_name, country=country, base_currency=base_currency, business_type=business_type
     )
     Membership.objects.create(user=user, organization=organization)
     create_default_roles(organization)
@@ -22,12 +22,13 @@ def register_company(*, email, password, full_name, company_name, country="NG", 
 
 
 @transaction.atomic
-def create_company_for_user(*, user, company_name, country="NG", base_currency="NGN"):
+def create_company_for_user(*, user, company_name, country="NG", base_currency="NGN", business_type=BusinessType.GENERAL_BUSINESS):
     """Create another company for an existing authenticated Leznard user."""
     organization = Organization.objects.create(
         name=company_name,
         country=country,
         base_currency=base_currency,
+        business_type=business_type,
     )
     Membership.objects.create(
         user=user,
