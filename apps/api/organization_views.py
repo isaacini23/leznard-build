@@ -114,26 +114,28 @@ class OrganizationProfileView(APIView):
         if organization is None:
             return Response({"detail": "Select an organization first."}, status=400)
         payload = request.data.copy()
+        has_business_type = "business_type" in payload
         requested_business_type = payload.pop("business_type", None)
         payload.pop("business_type_reason", None)
         reason = request.data.get("business_type_reason", "")
-        if isinstance(requested_business_type, list):
-            requested_business_type = requested_business_type[0] if requested_business_type else None
         serializer = OrganizationProfileSerializer(
             organization, data=payload, partial=True
         )
         serializer.is_valid(raise_exception=True)
         with transaction.atomic():
             organization = serializer.save()
-            if requested_business_type:
-                type_serializer = serializers.ChoiceField(choices=BusinessType.choices)
-                validated_type = type_serializer.run_validation(requested_business_type)
+            if has_business_type:
+                type_serializer = PlatformBusinessTypeChangeSerializer(data={
+                    "business_type": requested_business_type,
+                    "reason": reason,
+                })
+                type_serializer.is_valid(raise_exception=True)
                 try:
                     organization = change_business_type(
                         organization_id=organization.id,
-                        new_business_type=validated_type,
+                        new_business_type=type_serializer.validated_data["business_type"],
                         actor=request.user,
-                        reason=reason,
+                        reason=type_serializer.validated_data.get("reason", ""),
                     )
                 except DjangoValidationError as exc:
                     detail = getattr(exc, "message_dict", None) or getattr(exc, "messages", [str(exc)])
