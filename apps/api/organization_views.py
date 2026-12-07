@@ -52,6 +52,10 @@ class PlatformBusinessTypeChangeSerializer(serializers.Serializer):
     business_type = serializers.ChoiceField(choices=BusinessType.choices)
     reason = serializers.CharField(max_length=500, required=False, allow_blank=True)
 
+class PlatformBusinessTypeOverrideSerializer(serializers.Serializer):
+    business_type = serializers.ChoiceField(choices=BusinessType.choices)
+    reason = serializers.CharField(max_length=500, required=True, allow_blank=False, trim_whitespace=True)
+
 
 class OrganizationMemberUpdateSerializer(serializers.Serializer):
     status = serializers.ChoiceField(
@@ -171,7 +175,7 @@ class PlatformOrganizationBusinessTypeView(APIView):
     def post(self, request, organization_id):
         if not request.user.is_superuser:
             raise PermissionDenied("Only Leznard platform administrators can change a locked business type.")
-        serializer = PlatformBusinessTypeChangeSerializer(data=request.data)
+        serializer = PlatformBusinessTypeOverrideSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
             organization = change_business_type(
@@ -179,7 +183,7 @@ class PlatformOrganizationBusinessTypeView(APIView):
                 new_business_type=serializer.validated_data["business_type"],
                 actor=request.user,
                 platform_admin=True,
-                reason=serializer.validated_data.get("reason", ""),
+                reason=serializer.validated_data["reason"],
             )
         except DjangoValidationError as exc:
             detail = getattr(exc, "message_dict", None) or getattr(exc, "messages", [str(exc)])
