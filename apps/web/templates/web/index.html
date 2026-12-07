@@ -1,0 +1,18 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leznard</title>
+<meta name="theme-color" content="#1f4e46">
+<link rel="manifest" href="/app/manifest.webmanifest">
+<link rel="icon" href="{% static 'web/icon.svg' %}" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{% static 'web/icon.svg' %}">
+<link rel="stylesheet" href="{% static 'web/app.css' %}">
+</head>
+<body>
+<div id="app"><p class="boot">Loading…</p></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="{% static 'web/app.js' %}"></script>
+</body>
+</html>

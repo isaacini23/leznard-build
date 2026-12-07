@@ -1,0 +1,11 @@
+{
+  "name": "Leznard",
+  "short_name": "Leznard",
+  "description": "Run your whole business: property, projects, money.",
+  "start_url": "/app/",
+  "scope": "/app/",
+  "display": "standalone",
+  "background_color": "#f6f5f1",
+  "theme_color": "#1f4e46",
+  "icons": [{"src": "/static/web/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}]
+}
