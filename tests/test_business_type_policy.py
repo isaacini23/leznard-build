@@ -112,6 +112,28 @@ def test_non_superuser_cannot_use_platform_business_type_override(client):
     assert response.status_code == 403
 
 
+def test_platform_override_requires_a_nonblank_reason(client):
+    organization = register_company(client)
+    admin = User.objects.create_superuser(
+        email="platform-no-reason@example.com",
+        password="Str0ng-pass-123",
+        full_name="Platform Admin",
+    )
+    client.force_login(admin)
+
+    response = client.post(
+        f"/api/v1/platform/organizations/{organization.id}/business-type/",
+        {"business_type": "logistics", "reason": "   "},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 400, response.content
+    with organization_context(organization.id):
+        assert BusinessTypeChange.objects.count() == 0
+    organization.refresh_from_db()
+    assert organization.business_type == "real_estate"
+
+
 def test_employee_cannot_change_business_type(client):
     organization = register_company(client)
     employee = staff_client(
