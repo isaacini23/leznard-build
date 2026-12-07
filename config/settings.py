@@ -29,7 +29,14 @@ SECRET_KEY = 'django-insecure-rwnm+&1%*aa@*&nq=i1b1mwr4r&y_+r%*75ly)d3_x-i#h57j=
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = [h.strip() for h in os.environ.get("LEZNARD_ALLOWED_HOSTS", "").split(",") if h.strip()]
+
+# Origins that may send authenticated writes (the web front end, when it is served from a different
+# origin or through a proxy). Comma-separated, e.g. "https://app.example.com". In development the
+# Next.js dev server origins are allowed by default.
+CSRF_TRUSTED_ORIGINS = [o.strip() for o in os.environ.get("LEZNARD_CSRF_TRUSTED_ORIGINS", "").split(",") if o.strip()]
+if DEBUG and not CSRF_TRUSTED_ORIGINS:
+    CSRF_TRUSTED_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
 
 # Application definition
@@ -59,6 +66,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    'apps.api.conventions.ApiErrorEnvelopeMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -148,7 +156,10 @@ AUTH_USER_MODEL = "accounts.User"
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework.authentication.SessionAuthentication",
+        "apps.api.conventions.SessionAuthentication401",
+    ],
+    "DEFAULT_RENDERER_CLASSES": [
+        "apps.api.conventions.DecimalStringJSONRenderer",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",

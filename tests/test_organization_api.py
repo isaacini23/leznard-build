@@ -122,7 +122,7 @@ def test_member_admin_cannot_suspend_the_organizations_last_administrator():
         {"status": "suspended"},
     )
     assert response.status_code == 400
-    assert "at least one active administrator" in response.json()["detail"]
+    assert "at least one active administrator" in response.json()["error"]["message"]
 
 
 def test_member_endpoints_enforce_role_permissions_and_tenant_boundaries():
