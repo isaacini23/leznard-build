@@ -7,7 +7,7 @@ from apps.accounts.models import User
 from apps.core.tenancy import organization_context
 from apps.organizations.models import BusinessTypeChange, Membership, Organization
 from apps.properties.models import Property
-from tests.test_properties import make_property, staff_client
+from tests.test_properties import make_property, register, staff_client
 
 pytestmark = pytest.mark.django_db
 
