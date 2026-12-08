@@ -5,10 +5,20 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { apiRequest } from '../../lib/api';
 
+const BUSINESS_TYPES = [
+  { value: 'real_estate', label: 'Real estate' },
+  { value: 'construction', label: 'Construction & civil engineering' },
+  { value: 'general_business', label: 'General business' },
+  { value: 'logistics', label: 'Logistics' },
+  { value: 'accounting_firm', label: 'Accounting firm' },
+  { value: 'other', label: 'Other' }
+];
+
 export default function RegisterPage() {
   const router = useRouter();
   const [fullName, setFullName] = useState('');
   const [companyName, setCompanyName] = useState('');
+  const [businessType, setBusinessType] = useState('general_business');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -31,6 +41,7 @@ export default function RegisterPage() {
         body: {
           full_name: fullName.trim(),
           company_name: companyName.trim(),
+          business_type: businessType,
           email: email.trim(),
           password
         }
@@ -83,6 +94,16 @@ export default function RegisterPage() {
             <div>
               <label htmlFor="company-name" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">Business / company name</label>
               <input id="company-name" name="company_name" type="text" autoComplete="organization" value={companyName} onChange={(event) => setCompanyName(event.target.value)} maxLength={200} required className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-purple-600" />
+            </div>
+
+            <div>
+              <label htmlFor="business-type" className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">Primary business type</label>
+              <select id="business-type" name="business_type" value={businessType} onChange={(event) => setBusinessType(event.target.value)} required className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-purple-600">
+                {BUSINESS_TYPES.map((type) => (
+                  <option key={type.value} value={type.value}>{type.label}</option>
+                ))}
+              </select>
+              <p className="text-xs text-slate-500 mt-1.5">This sets your company's registered business type. You can change it during the first four days after registration.</p>
             </div>
 
             <div>
