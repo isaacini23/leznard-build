@@ -1155,8 +1155,9 @@ export default function App() {
     setWorkspaceSummary(null);
     setAuthScreenMode('connected');
     setLoginError('');
+    window.sessionStorage.setItem('leznard:selectedOrganizationId', String(org.id));
     try {
-      const [me, profile, properties, units, tenancies, invoices, bills, bankAccounts] = await Promise.all([
+      const responses = await Promise.allSettled([
         apiRequest('/me/', { organizationId: org.id }),
         apiRequest('/organizations/current/', { organizationId: org.id }),
         apiRequest('/properties/', { organizationId: org.id }),
@@ -1166,25 +1167,34 @@ export default function App() {
         apiRequest('/purchase-bills/', { organizationId: org.id }),
         apiRequest('/bank-accounts/', { organizationId: org.id })
       ]);
-      const count = (value) => {
+      const [meResult, profileResult, propertiesResult, unitsResult, tenanciesResult, invoicesResult, billsResult, bankAccountsResult] = responses;
+      if (meResult.status === 'rejected') throw meResult.reason;
+      const count = (result) => {
+        if (result.status !== 'fulfilled') return null;
+        const value = result.value;
         if (Number.isInteger(value?.count)) return value.count;
         if (Array.isArray(value)) return value.length;
         if (Array.isArray(value?.results)) return value.results.length;
         return null;
       };
+      const apiErrors = responses.slice(1).flatMap((result, index) =>
+        result.status === 'rejected'
+          ? [{ endpoint: ['/organizations/current/', '/properties/', '/units/', '/tenancies/', '/sales-invoices/', '/purchase-bills/', '/bank-accounts/'][index], message: result.reason?.message || 'Request failed' }]
+          : []
+      );
       setWorkspaceSummary({
-        me,
-        profile,
+        me: meResult.value,
+        profile: profileResult.status === 'fulfilled' ? profileResult.value : null,
+        apiErrors,
         counts: {
-          properties: count(properties),
-          units: count(units),
-          tenancies: count(tenancies),
-          invoices: count(invoices),
-          bills: count(bills),
-          bankAccounts: count(bankAccounts)
+          properties: count(propertiesResult),
+          units: count(unitsResult),
+          tenancies: count(tenanciesResult),
+          invoices: count(invoicesResult),
+          bills: count(billsResult),
+          bankAccounts: count(bankAccountsResult)
         }
       });
-      window.sessionStorage.setItem('leznard:selectedOrganizationId', String(org.id));
     } catch (error) {
       setWorkspaceSummary({ error: error.message || 'Unable to load this organization.' });
     } finally {
@@ -1400,6 +1410,7 @@ export default function App() {
         </header>
 
         <main className="max-w-5xl w-full mx-auto px-6 py-12">
+          {loginError && <p role="alert" className="mb-5 text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">{loginError}</p>}
           <div className="mb-8">
             <h1 className="text-2xl font-semibold text-slate-900">Select a Workspace</h1>
             <p className="text-sm text-slate-500 mt-1">
@@ -1476,11 +1487,20 @@ export default function App() {
           </div>
         </header>
         <main className="max-w-6xl mx-auto px-6 py-10">
+          {loginError && <p role="alert" className="mb-5 text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">{loginError}</p>}
           <p className="text-xs uppercase tracking-wider text-purple-700 font-semibold">Connected organization workspace</p>
           <h1 className="text-2xl font-semibold mt-2">{selectedOrganization?.name || 'Workspace'}</h1>
           <p className="text-sm text-slate-500 mt-1">Live records are requested from the Leznard Django API using this organization's tenant context.</p>
           {workspaceLoading ? <div className="mt-8 bg-white border border-slate-200 rounded-xl p-8 text-sm text-slate-500">Loading organization data…</div> : workspaceSummary?.error ? <div role="alert" className="mt-8 bg-rose-50 border border-rose-200 rounded-xl p-5 text-sm text-rose-800">{workspaceSummary.error}</div> : (
             <>
+              {workspaceSummary?.apiErrors?.length > 0 && (
+                <div role="status" className="mt-6 bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-900">
+                  <p className="font-semibold">Some organization data could not be loaded.</p>
+                  <ul className="list-disc pl-5 mt-2 space-y-1">
+                    {workspaceSummary.apiErrors.map((item) => <li key={item.endpoint}>{item.endpoint}: {item.message}</li>)}
+                  </ul>
+                </div>
+              )}
               <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-8">
                 {metrics.map(([label, value]) => <div key={label} className="bg-white border border-slate-200 rounded-xl p-5"><p className="text-xs text-slate-500">{label}</p><p className="text-2xl font-semibold mt-2 tabular-nums">{value === null || value === undefined ? 'Not available' : value}</p></div>)}
               </section>
