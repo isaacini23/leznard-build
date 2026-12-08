@@ -1148,22 +1148,79 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Restore an existing Django session after refresh or account registration.
+  async function openOrganizationWorkspace(org) {
+    setSelectedOrganization(org);
+    setActiveWorkspaceId(org.id);
+    setWorkspaceLoading(true);
+    setWorkspaceSummary(null);
+    setAuthScreenMode('connected');
+    setLoginError('');
+    try {
+      const [me, profile, properties, units, tenancies, invoices, bills, bankAccounts] = await Promise.all([
+        apiRequest('/me/', { organizationId: org.id }),
+        apiRequest('/organizations/current/', { organizationId: org.id }),
+        apiRequest('/properties/', { organizationId: org.id }),
+        apiRequest('/units/', { organizationId: org.id }),
+        apiRequest('/tenancies/', { organizationId: org.id }),
+        apiRequest('/sales-invoices/', { organizationId: org.id }),
+        apiRequest('/purchase-bills/', { organizationId: org.id }),
+        apiRequest('/bank-accounts/', { organizationId: org.id })
+      ]);
+      const count = (value) => {
+        if (Number.isInteger(value?.count)) return value.count;
+        if (Array.isArray(value)) return value.length;
+        if (Array.isArray(value?.results)) return value.results.length;
+        return null;
+      };
+      setWorkspaceSummary({
+        me,
+        profile,
+        counts: {
+          properties: count(properties),
+          units: count(units),
+          tenancies: count(tenancies),
+          invoices: count(invoices),
+          bills: count(bills),
+          bankAccounts: count(bankAccounts)
+        }
+      });
+      window.sessionStorage.setItem('leznard:selectedOrganizationId', String(org.id));
+    } catch (error) {
+      setWorkspaceSummary({ error: error.message || 'Unable to load this organization.' });
+    } finally {
+      setWorkspaceLoading(false);
+    }
+  }
+
+  // Restore the authenticated session and the last selected organization.
   useEffect(() => {
     let active = true;
-    apiRequest('/me/')
-      .then((result) => {
+    async function restoreSession() {
+      try {
+        const result = await apiRequest('/me/');
         if (!active) return;
+        const memberships = result.organizations || [];
         setCurrentUser({ email: result.email, full_name: result.full_name });
-        setOrganizations(result.organizations || []);
-        setAuthScreenMode('portal');
-      })
-      .catch(() => {
-        // An unauthenticated visitor should simply see the sign-in screen.
-      })
-      .finally(() => {
+        setOrganizations(memberships);
+
+        const savedOrganizationId = window.sessionStorage.getItem('leznard:selectedOrganizationId');
+        const savedOrganization = memberships.find((org) => String(org.id) === savedOrganizationId);
+        if (savedOrganization) {
+          await openOrganizationWorkspace(savedOrganization);
+        } else {
+          window.sessionStorage.removeItem('leznard:selectedOrganizationId');
+          setAuthScreenMode('portal');
+        }
+      } catch (error) {
+        if (error.status !== 401 && error.status !== 403) {
+          setLoginError(error.message || 'Unable to restore your Leznard session.');
+        }
+        window.sessionStorage.removeItem('leznard:selectedOrganizationId');
+      } finally {
         if (active) setAuthChecking(false);
-      });
+      }
+    }
+    restoreSession();
     return () => { active = false; };
   }, []);
 
@@ -1320,7 +1377,21 @@ export default function App() {
           <div className="flex items-center gap-3">
             <span className="text-xs text-slate-500">{currentUser?.email || ''}</span>
             <button
-              onClick={async () => { try { await apiRequest('/logout/', { method: 'POST' }); } catch (error) { setLoginError(error.message); } finally { setCurrentUser(null); setOrganizations([]); setAuthScreenMode('login'); } }}
+              onClick={async () => {
+                setLoginError('');
+                try {
+                  await apiRequest('/logout/', { method: 'POST' });
+                  window.sessionStorage.removeItem('leznard:selectedOrganizationId');
+                  setCurrentUser(null);
+                  setOrganizations([]);
+                  setSelectedOrganization(null);
+                  setActiveWorkspaceId(null);
+                  setWorkspaceSummary(null);
+                  setAuthScreenMode('login');
+                } catch (error) {
+                  setLoginError(error.message || 'Sign out failed. Your session is still active.');
+                }
+              }}
               className="text-xs font-medium text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-lg border border-slate-200 bg-white cursor-pointer"
             >
               Sign Out
@@ -1351,31 +1422,7 @@ export default function App() {
                 <button
                   key={org.id}
                   type="button"
-                  onClick={async () => {
-                    setSelectedOrganization(org);
-                    setActiveWorkspaceId(org.id);
-                    setWorkspaceLoading(true);
-                    setWorkspaceSummary(null);
-                    setAuthScreenMode('connected');
-                    try {
-                      const [me, profile, properties, units, tenancies, invoices, bills, bankAccounts] = await Promise.all([
-                        apiRequest('/me/', { organizationId: org.id }),
-                        apiRequest('/organizations/current/', { organizationId: org.id }).catch(() => null),
-                        apiRequest('/properties/', { organizationId: org.id }).catch(() => null),
-                        apiRequest('/units/', { organizationId: org.id }).catch(() => null),
-                        apiRequest('/tenancies/', { organizationId: org.id }).catch(() => null),
-                        apiRequest('/sales-invoices/', { organizationId: org.id }).catch(() => null),
-                        apiRequest('/purchase-bills/', { organizationId: org.id }).catch(() => null),
-                        apiRequest('/bank-accounts/', { organizationId: org.id }).catch(() => null)
-                      ]);
-                      const count = (value) => Array.isArray(value) ? value.length : (Array.isArray(value?.results) ? value.results.length : null);
-                      setWorkspaceSummary({ me, profile, counts: { properties: count(properties), units: count(units), tenancies: count(tenancies), invoices: count(invoices), bills: count(bills), bankAccounts: count(bankAccounts) } });
-                    } catch (error) {
-                      setWorkspaceSummary({ error: error.message });
-                    } finally {
-                      setWorkspaceLoading(false);
-                    }
-                  }}
+                  onClick={() => openOrganizationWorkspace(org)}
                   className="bg-white rounded-xl border border-slate-200 hover:border-purple-500 p-5 shadow-xs hover:shadow-md transition-all text-left cursor-pointer"
                 >
                   <div className="flex items-center justify-between">
@@ -1411,7 +1458,21 @@ export default function App() {
           <div className="flex items-center gap-3"><div className="w-8 h-8 rounded-lg bg-[#19112B] text-white flex items-center justify-center font-bold">L</div><span className="font-bold tracking-wider">LEZNARD</span></div>
           <div className="flex items-center gap-3">
             <button onClick={() => { setWorkspaceSummary(null); setAuthScreenMode('portal'); }} className="text-xs font-medium text-slate-600 border border-slate-200 rounded-lg px-3 py-2">Switch workspace</button>
-            <button onClick={async () => { try { await apiRequest('/logout/', { method: 'POST' }); } catch (error) { setLoginError(error.message); } finally { setCurrentUser(null); setOrganizations([]); setAuthScreenMode('login'); } }} className="text-xs font-medium text-white bg-purple-700 rounded-lg px-3 py-2">Sign out</button>
+            <button onClick={async () => {
+                setLoginError('');
+                try {
+                  await apiRequest('/logout/', { method: 'POST' });
+                  window.sessionStorage.removeItem('leznard:selectedOrganizationId');
+                  setCurrentUser(null);
+                  setOrganizations([]);
+                  setSelectedOrganization(null);
+                  setActiveWorkspaceId(null);
+                  setWorkspaceSummary(null);
+                  setAuthScreenMode('login');
+                } catch (error) {
+                  setLoginError(error.message || 'Sign out failed. Your session is still active.');
+                }
+              }} className="text-xs font-medium text-white bg-purple-700 rounded-lg px-3 py-2">Sign out</button>
           </div>
         </header>
         <main className="max-w-6xl mx-auto px-6 py-10">
