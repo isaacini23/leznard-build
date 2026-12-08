@@ -1463,63 +1463,70 @@ export default function App() {
       ['Purchase bills', workspaceSummary?.counts?.bills],
       ['Bank accounts', workspaceSummary?.counts?.bankAccounts]
     ];
+    const businessType = workspaceSummary?.profile?.business_type || selectedOrganization?.business_type || 'general_business';
+    const labels = { real_estate: 'Real Estate & Property Management', construction: 'Construction & Civil Engineering', general_business: 'General Business & Trading', logistics: 'Logistics & Transportation', accounting_firm: 'Accounting Firm', other: 'Other Business' };
+    const modules = {
+      real_estate: ['dashboard','properties','tenancies','rent_mgmt','maintenance','invoices_bills','banking','accounting','settings'],
+      construction: ['dashboard','projects','boq_wbs','materials_stores','subcontractors','invoices_bills','banking','accounting','settings'],
+      general_business: ['dashboard','inventory_trade','invoices_bills','banking','accounting','settings'],
+      logistics: ['dashboard','inventory_trade','invoices_bills','banking','accounting','settings'],
+      accounting_firm: ['dashboard','invoices_bills','banking','accounting','settings'],
+      other: ['dashboard','invoices_bills','banking','accounting','settings']
+    };
+    const groups = (modules[businessType] || modules.other).reduce((acc,key) => {
+      const item = MODULE_DEFINITIONS[key];
+      if (item) (acc[item.section] ||= []).push(item);
+      return acc;
+    }, {});
+    const activeModule = Object.values(groups).flat().find(item => item.id === activeNav);
+    const profile = workspaceSummary?.profile || {};
+    const orgName = selectedOrganization?.name || profile.name || 'Organization workspace';
+    const countText = value => value == null ? '—' : value.toLocaleString();
+    const businessIcon = businessType === 'real_estate' ? <Building2 className="w-4 h-4 text-purple-200" /> : businessType === 'construction' ? <HardHat className="w-4 h-4 text-amber-300" /> : businessType === 'accounting_firm' ? <Calculator className="w-4 h-4 text-emerald-300" /> : <Briefcase className="w-4 h-4 text-emerald-300" />;
+
     return (
-      <div className="min-h-screen bg-[#F7F8FA] text-slate-900">
-        <header className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3"><div className="w-8 h-8 rounded-lg bg-[#19112B] text-white flex items-center justify-center font-bold">L</div><span className="font-bold tracking-wider">LEZNARD</span></div>
-          <div className="flex items-center gap-3">
-            <button onClick={() => { setWorkspaceSummary(null); setAuthScreenMode('portal'); }} className="text-xs font-medium text-slate-600 border border-slate-200 rounded-lg px-3 py-2">Switch workspace</button>
-            <button onClick={async () => {
-                setLoginError('');
-                try {
-                  await apiRequest('/logout/', { method: 'POST' });
-                  window.sessionStorage.removeItem('leznard:selectedOrganizationId');
-                  setCurrentUser(null);
-                  setOrganizations([]);
-                  setSelectedOrganization(null);
-                  setActiveWorkspaceId(null);
-                  setWorkspaceSummary(null);
-                  setAuthScreenMode('login');
-                } catch (error) {
-                  setLoginError(error.message || 'Sign out failed. Your session is still active.');
-                }
-              }} className="text-xs font-medium text-white bg-purple-700 rounded-lg px-3 py-2">Sign out</button>
+      <div className="min-h-screen bg-[#F7F8FA] text-slate-900 font-sans flex overflow-x-hidden">
+        {mobileMenuOpen && <button aria-label="Close navigation" onClick={() => setMobileMenuOpen(false)} className="fixed inset-0 bg-slate-950/50 z-40 lg:hidden" />}
+        <aside className={`fixed lg:static inset-y-0 left-0 z-50 bg-[#19112B] text-white flex flex-col transition-all duration-200 border-r border-purple-950/80 ${sidebarCollapsed ? 'w-20' : 'w-64'} ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
+          <div className="h-16 px-4 flex items-center justify-between border-b border-white/10 shrink-0">
+            <div className="flex items-center gap-2.5"><div className="w-8 h-8 rounded-lg bg-purple-600 flex items-center justify-center font-bold">L</div>{!sidebarCollapsed && <span className="font-bold tracking-wider">LEZNARD</span>}</div>
+            <button onClick={() => setSidebarCollapsed(!sidebarCollapsed)} className="hidden lg:flex p-1.5 rounded-lg text-purple-300 hover:text-white hover:bg-white/10" title="Collapse or expand sidebar"><ChevronLeft className={`w-4 h-4 ${sidebarCollapsed ? 'rotate-180' : ''}`} /></button>
+            <button onClick={() => setMobileMenuOpen(false)} className="lg:hidden p-1.5 text-purple-300"><X className="w-4 h-4" /></button>
           </div>
-        </header>
-        <main className="max-w-6xl mx-auto px-6 py-10">
-          {loginError && <p role="alert" className="mb-5 text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">{loginError}</p>}
-          <p className="text-xs uppercase tracking-wider text-purple-700 font-semibold">Connected organization workspace</p>
-          <h1 className="text-2xl font-semibold mt-2">{selectedOrganization?.name || 'Workspace'}</h1>
-          <p className="text-sm text-slate-500 mt-1">Live records are requested from the Leznard Django API using this organization's tenant context.</p>
-          {workspaceLoading ? <div className="mt-8 bg-white border border-slate-200 rounded-xl p-8 text-sm text-slate-500">Loading organization data…</div> : workspaceSummary?.error ? <div role="alert" className="mt-8 bg-rose-50 border border-rose-200 rounded-xl p-5 text-sm text-rose-800">{workspaceSummary.error}</div> : (
-            <>
-              {workspaceSummary?.apiErrors?.length > 0 && (
-                <div role="status" className="mt-6 bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-900">
-                  <p className="font-semibold">Some organization data could not be loaded.</p>
-                  <ul className="list-disc pl-5 mt-2 space-y-1">
-                    {workspaceSummary.apiErrors.map((item) => <li key={item.endpoint}>{item.endpoint}: {item.message}</li>)}
-                  </ul>
-                </div>
-              )}
-              <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-8">
-                {metrics.map(([label, value]) => <div key={label} className="bg-white border border-slate-200 rounded-xl p-5"><p className="text-xs text-slate-500">{label}</p><p className="text-2xl font-semibold mt-2 tabular-nums">{value === null || value === undefined ? 'Not available' : value}</p></div>)}
-              </section>
-              <section className="bg-white border border-slate-200 rounded-xl p-6 mt-6">
-                <h2 className="font-semibold">Organization details</h2>
-                {workspaceSummary?.profile ? <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4 text-sm"><div><dt className="text-slate-500">Legal name</dt><dd className="font-medium mt-1">{workspaceSummary.profile.legal_name || '—'}</dd></div><div><dt className="text-slate-500">Country</dt><dd className="font-medium mt-1">{workspaceSummary.profile.country || '—'}</dd></div><div><dt className="text-slate-500">Base currency</dt><dd className="font-medium mt-1">{workspaceSummary.profile.base_currency || '—'}</dd></div><div><dt className="text-slate-500">Fiscal year starts</dt><dd className="font-medium mt-1">{workspaceSummary.profile.fiscal_year_start_month || '—'}</dd></div></dl> : <p className="text-sm text-slate-500 mt-3">Organization profile is unavailable for this role; access is still governed by the backend.</p>}
-                <p className="text-xs text-slate-500 mt-5">Your active permissions: {(workspaceSummary?.me?.permissions || []).join(', ') || 'No permissions returned'}</p>
-              </section>
-              <p className="text-xs text-slate-500 mt-6">This is the first live integration step. The detailed operational screens from your supplied design will be connected to their corresponding API endpoints in subsequent batches. No sample financial figures are shown in this live workspace.</p>
-            </>
-          )}
-        </main>
+          <div className="p-3 border-b border-white/10">
+            <button onClick={() => { setWorkspaceSummary(null); setAuthScreenMode('portal'); setActiveNav('dashboard'); }} className="w-full border border-white/10 rounded-xl p-2.5 flex items-center gap-2.5 bg-white/[0.07] hover:bg-white/[0.12] text-left">
+              <div className="w-8 h-8 rounded-lg border border-purple-400/30 bg-purple-600/40 flex items-center justify-center shrink-0">{businessIcon}</div>
+              {!sidebarCollapsed && <div className="min-w-0 flex-1"><div className="text-xs font-semibold text-white truncate">{orgName}</div><div className="text-[11px] text-purple-300/80 truncate">{labels[businessType] || labels.other}</div></div>}
+              {!sidebarCollapsed && <ChevronDown className="w-4 h-4 text-purple-300" />}
+            </button>
+          </div>
+          <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+            {Object.entries(groups).map(([section,items]) => <div key={section}>
+              {!sidebarCollapsed && <div className="px-2.5 mb-2 text-[10px] font-semibold uppercase tracking-wider text-purple-300/60">{section}</div>}
+              <div className="space-y-1">{items.map(item => { const Icon=item.icon; return <button key={item.id} onClick={() => {setActiveNav(item.id);setMobileMenuOpen(false);}} title={sidebarCollapsed ? item.label : undefined} className={`w-full flex items-center gap-3 px-2.5 py-2 rounded-lg text-xs font-medium text-left ${activeNav===item.id?'bg-purple-600 text-white shadow-xs':'text-purple-200/80 hover:text-white hover:bg-white/[0.07]'}`}><Icon className="w-4 h-4 shrink-0" />{!sidebarCollapsed && <span>{item.label}</span>}</button>;})}</div>
+            </div>)}
+          </nav>
+          <div className="p-3 border-t border-white/10"><div className="flex items-center gap-2.5 px-2 py-2"><div className="w-8 h-8 rounded-full bg-purple-700 flex items-center justify-center text-xs font-semibold">{(currentUser?.full_name || currentUser?.email || 'U').slice(0,1).toUpperCase()}</div>{!sidebarCollapsed && <div className="min-w-0"><div className="text-xs text-white font-medium truncate">{currentUser?.full_name || 'Leznard user'}</div><div className="text-[11px] text-purple-300/70 truncate">{currentUser?.email || ''}</div></div>}</div></div>
+        </aside>
+
+        <div className="min-w-0 flex-1 flex flex-col">
+          <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0"><button onClick={() => setMobileMenuOpen(true)} className="lg:hidden p-2 rounded-lg border border-slate-200 text-slate-600"><Menu className="w-4 h-4" /></button><div className="min-w-0"><p className="text-xs text-slate-500">Organization workspace</p><p className="text-sm font-semibold truncate">{orgName}</p></div></div>
+            <div className="flex items-center gap-2 shrink-0"><button onClick={() => {setWorkspaceSummary(null);setAuthScreenMode('portal');setActiveNav('dashboard');}} className="text-xs font-medium text-slate-600 px-3 py-2 rounded-lg border border-slate-200 bg-white">Switch workspace</button><button onClick={async()=>{setLoginError('');try{await apiRequest('/logout/',{method:'POST'});window.sessionStorage.removeItem('leznard:selectedOrganizationId');setCurrentUser(null);setOrganizations([]);setSelectedOrganization(null);setActiveWorkspaceId(null);setWorkspaceSummary(null);setAuthScreenMode('login');}catch(error){setLoginError(error.message||'Sign out failed. Your session is still active.');}}} className="text-xs font-medium text-white bg-purple-700 hover:bg-purple-800 rounded-lg px-3 py-2">Sign out</button></div>
+          </header>
+          <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto space-y-6">
+            {loginError && <p role="alert" className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">{loginError}</p>}
+            {workspaceLoading ? <div className="bg-white border border-slate-200 rounded-xl p-8 text-sm text-slate-500">Loading organization data…</div> : workspaceSummary?.error ? <div role="alert" className="bg-rose-50 border border-rose-200 rounded-xl p-5 text-sm text-rose-800">{workspaceSummary.error}</div> : activeNav === 'dashboard' ? <>
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4"><div><div className="flex flex-wrap items-center gap-2.5"><h1 className="text-xl sm:text-2xl font-semibold">{orgName}</h1><span className="px-2.5 py-0.5 rounded-full text-xs font-medium border bg-purple-100 text-purple-800 border-purple-200">{labels[businessType] || labels.other}</span></div><p className="text-xs sm:text-sm text-slate-500 mt-1">{profile.legal_name || orgName} • Isolated organization workspace</p></div><span className="text-xs text-slate-500">Live data from your selected organization</span></div>
+              {workspaceSummary?.apiErrors?.length>0 && <div role="status" className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-900"><p className="font-semibold">Some organization data could not be loaded.</p><ul className="list-disc pl-5 mt-2 space-y-1">{workspaceSummary.apiErrors.map(item=><li key={item.endpoint}>{item.endpoint}: {item.message}</li>)}</ul></div>}
+              <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">{metrics.map(([label,value])=><div key={label} className="bg-white border border-slate-200/90 rounded-xl p-5 shadow-xs"><p className="text-xs font-medium text-slate-500">{label}</p><p className="text-2xl font-semibold text-slate-900 mt-2 tabular-nums">{countText(value)}</p><p className="text-xs text-slate-400 mt-1">Records in this organization</p></div>)}</section>
+              <section className="grid grid-cols-1 lg:grid-cols-3 gap-6"><div className="lg:col-span-2 bg-white rounded-xl border border-slate-200/90 p-5 shadow-xs"><h2 className="text-sm font-semibold">Organization details</h2><dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4 text-sm"><div><dt className="text-xs text-slate-500">Legal name</dt><dd className="font-medium mt-1">{profile.legal_name||'—'}</dd></div><div><dt className="text-xs text-slate-500">Country</dt><dd className="font-medium mt-1">{profile.country||'—'}</dd></div><div><dt className="text-xs text-slate-500">Base currency</dt><dd className="font-medium mt-1">{profile.base_currency||'—'}</dd></div><div><dt className="text-xs text-slate-500">Fiscal year starts</dt><dd className="font-medium mt-1">{profile.fiscal_year_start_month?`Month ${profile.fiscal_year_start_month}`:'—'}</dd></div></dl></div><div className="bg-white rounded-xl border border-slate-200/90 p-5 shadow-xs"><h2 className="text-sm font-semibold">Access & security</h2><p className="text-xs text-slate-500 mt-2">Your workspace is isolated by the selected organization context.</p><p className="text-xs text-slate-500 mt-4">Permissions returned by the API</p><div className="flex flex-wrap gap-1.5 mt-2">{(workspaceSummary?.me?.permissions||[]).length?workspaceSummary.me.permissions.map(permission=><span key={permission} className="text-[11px] rounded-md bg-purple-50 text-purple-800 border border-purple-100 px-2 py-1">{permission}</span>):<span className="text-xs text-slate-400">No permission details returned</span>}</div></div></section>
+            </> : <section className="bg-white rounded-xl border border-slate-200/90 p-6 sm:p-8 shadow-xs"><div className="flex items-start gap-3"><div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-700 flex items-center justify-center shrink-0"><Lock className="w-5 h-5" /></div><div><h1 className="text-lg font-semibold">{activeModule?.label || 'Workspace module'}</h1><p className="text-sm text-slate-500 mt-1">This module is included in your organization’s navigation.</p></div></div><div className="mt-6 border border-dashed border-slate-300 rounded-xl p-6 bg-slate-50"><p className="text-sm font-medium text-slate-800">Live API integration pending</p><p className="text-xs text-slate-500 mt-1">This screen will show records from your selected organization when its backend endpoint is connected. No sample records or local-only changes are shown here.</p></div></section>}
+          </main>
+        </div>
       </div>
     );
   }
-
-  // ==========================================================================
-  // 6. MAIN APPLICATION SHELL (SIDEBAR + TOPBAR + ISOLATED CONTENT VIEWS)
-  // ==========================================================================
 
   const filteredLedger = !isPracticeWorkspace
     ? currentTenant.invoices.filter((item) => {
