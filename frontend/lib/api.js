@@ -66,7 +66,10 @@ export async function apiRequest(path, { method = 'GET', body, organizationId, h
   }
 
   if (!response.ok) {
-    throw new Error(getErrorMessage(payload, response.status));
+    const error = new Error(getErrorMessage(payload, response.status));
+    error.status = response.status;
+    error.payload = payload;
+    throw error;
   }
   return payload;
 }
