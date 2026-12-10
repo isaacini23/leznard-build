@@ -10,6 +10,7 @@ from apps.access.drf import require
 from apps.access.models import Role, RoleAssignment
 from apps.access.permissions import ALL
 from apps.access.services import get_permissions
+from apps.audit.services import record_event
 from apps.core.tenancy import get_current_org_id
 from apps.organizations.models import BusinessType, BusinessTypeChange, Membership, Organization
 from apps.organizations.services import change_business_type
@@ -144,6 +145,15 @@ class OrganizationProfileView(APIView):
                 except DjangoValidationError as exc:
                     detail = getattr(exc, "message_dict", None) or getattr(exc, "messages", [str(exc)])
                     raise serializers.ValidationError(detail)
+        record_event(
+            actor=request.user,
+            action="organization.profile.updated",
+            description="Organization profile settings were updated.",
+            object_type="organization",
+            object_id=organization.id,
+            metadata={"fields": sorted(payload.keys())},
+            request=request,
+        )
         return Response(OrganizationProfileSerializer(organization).data)
 
 
@@ -316,5 +326,17 @@ class OrganizationMemberDetailView(APIView):
                 RoleAssignment.objects.select_related("role")
                 .filter(user_id=membership.user_id, organization_id=organization_id)
                 .first()
+            )
+            record_event(
+                actor=request.user,
+                action="organization.member.updated",
+                description=f"Membership for {membership.user.email} was updated.",
+                object_type="membership",
+                object_id=membership.id,
+                metadata={
+                    "status": membership.status,
+                    "role_id": str(assignment.role_id) if assignment else None,
+                },
+                request=request,
             )
             return Response(_member_payload(membership, assignment), status=status.HTTP_200_OK)
