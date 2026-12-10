@@ -265,10 +265,18 @@ class RevokeAccountantInvitationView(APIView):
                 {"error": {"message": "Invitation not found."}},
                 status=status.HTTP_404_NOT_FOUND,
             )
+        is_accountant_invitation = invitation.kind == Invitation.Kind.ACCOUNTANT_CLIENT
         record_event(
-            actor=request.user, action="accountant.invitation.revoked",
-            description=f"Accountant access invitation for {invitation.email} was revoked.",
-            object_type="accountant_invitation", object_id=invitation.id,
+            actor=request.user,
+            action=(
+                "accountant.invitation.revoked"
+                if is_accountant_invitation else "organization.member.invitation.revoked"
+            ),
+            description=f"Invitation for {invitation.email} was revoked.",
+            object_type=(
+                "accountant_invitation" if is_accountant_invitation else "member_invitation"
+            ),
+            object_id=invitation.id,
             metadata={"email": invitation.email},
             request=request,
         )
@@ -361,6 +369,16 @@ class CreateCompanyView(APIView):
             user=request.user,
             **serializer.validated_data,
         )
+        with organization_context(organization.id):
+            record_event(
+                actor=request.user,
+                action="organization.created",
+                description="Organization was created.",
+                object_type="organization",
+                object_id=organization.id,
+                metadata={"business_type": organization.business_type},
+                request=request,
+            )
         return Response(
             {
                 "organization": {
@@ -440,6 +458,15 @@ class AcceptMemberInvitationView(APIView):
         except (PermissionDenied, DjangoValidationError) as exc:
             return _service_error_response(exc)
         login(request._request, user)
+        with organization_context(organization.id):
+            record_event(
+                actor=user,
+                action="organization.member.invitation.accepted",
+                description=f"Membership invitation accepted by {user.email}.",
+                object_type="organization",
+                object_id=organization.id,
+                request=request,
+            )
         return Response(
             {
                 "user": {"id": str(user.id), "email": user.email},
