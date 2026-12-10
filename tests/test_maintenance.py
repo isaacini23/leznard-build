@@ -146,7 +146,9 @@ def test_manager_filters_assigns_changes_priority_and_records_private_history():
     events = history.json()
     assert any(item["event_type"] == "priority" and item["from_priority"] == "normal"
                and item["to_priority"] == "high" for item in events)
-    assert any(item["event_type"] == "assignment" for item in events)
+    assignment_event = next(item for item in events if item["event_type"] == "assignment")
+    assert assignment_event["from_assigned_to"] is None
+    assert assignment_event["to_assigned_to"] == contractor["id"]
     assert any(item["event_type"] == "note" and "Internal:" in item["note"] for item in events)
     assert call(manager, "get", f"/api/v1/maintenance/{second['id']}/history/", org).json() == []
 
