@@ -363,11 +363,11 @@ def _portal_invoice_payload(invoice):
         "due_date": invoice.due_date.isoformat(),
         "status": invoice.status,
         "currency": invoice.currency,
-        "subtotal": str(invoice.subtotal),
-        "tax_total": str(invoice.tax_total),
-        "total": str(total),
-        "amount_paid": str(paid),
-        "amount_due": str(due),
+        "subtotal": format(invoice.subtotal, ".4f"),
+        "tax_total": format(invoice.tax_total, ".4f"),
+        "total": format(total, ".4f"),
+        "amount_paid": format(paid, ".4f"),
+        "amount_due": format(due, ".4f"),
         "lines": [{
             "description": line.description,
             "quantity": str(line.quantity),
@@ -420,9 +420,9 @@ def _portal_receipt_payload(payment, contact_id):
             "invoice_number": allocation.sales_invoice.number,
             "amount": str(allocation.amount),
         } for allocation in allocations],
-        "amount_allocated_to_rent": str(sum(
+        "amount_allocated_to_rent": format(sum(
             (allocation.amount for allocation in allocations), start=0
-        )),
+        ), ".4f"),
     }
 
 
