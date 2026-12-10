@@ -2,7 +2,7 @@ import pytest
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError
 
-from apps.access.models import AccountantAccessGrant, Role, RoleAssignment
+from apps.access.models import AccountantAccessGrant, Invitation, Role, RoleAssignment
 from apps.access.services import (
     accept_accountant_invitation,
     create_accountant_invitation,
