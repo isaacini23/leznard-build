@@ -106,18 +106,22 @@ export default function AccountingPracticePage() {
     if (!organization) return;
     setRefreshing(true);
     setError('');
+    setFirm(organization);
+    window.sessionStorage.setItem('leznard:accountingFirmOrganizationId', String(organization.id));
     try {
-      const [me, rows] = await Promise.all([
-        apiRequest('/me/', { organizationId: organization.id }),
-        apiRequest('/accountant-invitations/list/', { organizationId: organization.id })
-      ]);
-      setFirm(organization);
+      const me = await apiRequest('/me/', { organizationId: organization.id });
       setPermissions(me.permissions || []);
-      setInvitations(asArray(rows));
-      window.sessionStorage.setItem('leznard:accountingFirmOrganizationId', String(organization.id));
+      try {
+        const rows = await apiRequest('/accountant-invitations/list/', { organizationId: organization.id });
+        setInvitations(asArray(rows));
+      } catch (err) {
+        setInvitations([]);
+        setError(err.message || 'Your firm role cannot view client invitations.');
+      }
     } catch (err) {
-      setError(err.message || 'Unable to load the accounting practice workspace.');
+      setPermissions([]);
       setInvitations([]);
+      setError(err.message || 'Unable to load the accounting practice workspace.');
     } finally {
       setRefreshing(false);
     }
