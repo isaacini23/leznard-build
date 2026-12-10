@@ -1643,26 +1643,19 @@ export default function App() {
                   Firm Hub
                 </span>
               </div>
-              <button
-                onClick={() => handleSelectWorkspace('sterling-vance-practice', null)}
-                className={`w-full flex items-center justify-between px-2.5 py-2.5 rounded-lg text-left transition-colors cursor-pointer mt-1 border ${
-                  isPracticeWorkspace
-                    ? 'bg-emerald-600 text-white border-emerald-400'
-                    : 'bg-emerald-950/50 text-emerald-100 border-emerald-700/40 hover:bg-emerald-900/60'
-                }`}
+              <Link
+                href="/accounting-practice"
+                onClick={() => { setSwitcherOpen(false); setMobileMenuOpen(false); }}
+                className="w-full flex items-center justify-between px-2.5 py-2.5 rounded-lg text-left transition-colors cursor-pointer mt-1 border bg-emerald-950/50 text-emerald-100 border-emerald-700/40 hover:bg-emerald-900/60"
               >
                 <div className="min-w-0 pr-2">
-                  <div className="font-semibold truncate">{practiceData.name}</div>
+                  <div className="font-semibold truncate">Open firm workspace</div>
                   <div className="text-[10px] opacity-85 truncate">
-                    Manage {practiceData.clients.length} Client Portfolios & Staff
+                    Live client invitations and access
                   </div>
                 </div>
-                {isPracticeWorkspace ? (
-                  <Check className="w-3.5 h-3.5 shrink-0" />
-                ) : (
-                  <ArrowUpRight className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                )}
-              </button>
+                <ArrowUpRight className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+              </Link>
 
               <div className="my-2.5 border-t border-white/10" />
 
