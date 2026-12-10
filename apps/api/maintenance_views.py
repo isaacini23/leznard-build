@@ -55,7 +55,7 @@ class MaintenanceActivitySerializer(serializers.ModelSerializer):
         model = MaintenanceRequestActivity
         fields = [
             "id", "event_type", "summary", "note", "from_status", "to_status",
-            "from_priority", "to_priority", "created_at", "created_by_email",
+            "from_priority", "to_priority", "from_assigned_to", "to_assigned_to", "created_at", "created_by_email",
         ]
         read_only_fields = fields
 
@@ -144,6 +144,8 @@ class MaintenanceDetailView(_Base):
                     MaintenanceRequestActivity.objects.create(
                         request=obj, event_type=MaintenanceRequestActivity.EventType.ASSIGNMENT,
                         summary=f"Responsible contractor changed to {assigned_name}.",
+                        from_assigned_to_id=previous_assigned_to,
+                        to_assigned_to_id=obj.assigned_to_id,
                         created_by=request.user,
                     )
                 if changed_fields - {"priority", "assigned_to"}:
