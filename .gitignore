@@ -35,3 +35,10 @@ htmlcov/
 .DS_Store
 Thumbs.db
 media/
+
+# Next.js frontend
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/coverage/
+frontend/*.tsbuildinfo
