@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.access.drf import require
+from apps.audit.services import record_event
 from apps.access.models import AccountantAccessGrant, Invitation, Role
 from apps.access.services import (
     accept_accountant_invitation,
@@ -167,6 +168,13 @@ class CreateAccountantInvitationView(APIView):
             )
         except (PermissionDenied, DjangoValidationError) as exc:
             return _service_error_response(exc)
+        record_event(
+            actor=request.user, action="accountant.invitation.created",
+            description=f"Accountant access invitation created for {invitation.email}.",
+            object_type="accountant_invitation", object_id=invitation.id,
+            metadata={"email": invitation.email, "requested_permissions": invitation.requested_permissions},
+            request=request,
+        )
         return Response(
             {
                 "invitation_id": str(invitation.id),
@@ -192,6 +200,13 @@ class AcceptAccountantInvitationView(APIView):
             )
         except (PermissionDenied, DjangoValidationError) as exc:
             return _service_error_response(exc)
+        record_event(
+            actor=request.user, action="accountant.access.granted",
+            description="An accounting firm was granted access to this organization.",
+            object_type="accountant_access_grant", object_id=grant.id,
+            metadata={"accountant_organization_id": str(grant.accountant_organization_id), "permissions": grant.permissions},
+            request=request,
+        )
         return Response(
             {
                 "grant_id": str(grant.id),
@@ -220,6 +235,13 @@ class RevokeAccountantAccessView(APIView):
                 {"error": {"message": "Access grant not found."}},
                 status=status.HTTP_404_NOT_FOUND,
             )
+        record_event(
+            actor=request.user, action="accountant.access.revoked",
+            description="Accounting firm access was revoked.",
+            object_type="accountant_access_grant", object_id=grant.id,
+            metadata={"accountant_organization_id": str(grant.accountant_organization_id)},
+            request=request,
+        )
         return Response(
             {"grant_id": str(grant.id), "status": grant.status},
             status=status.HTTP_200_OK,
@@ -243,6 +265,13 @@ class RevokeAccountantInvitationView(APIView):
                 {"error": {"message": "Invitation not found."}},
                 status=status.HTTP_404_NOT_FOUND,
             )
+        record_event(
+            actor=request.user, action="accountant.invitation.revoked",
+            description=f"Accountant access invitation for {invitation.email} was revoked.",
+            object_type="accountant_invitation", object_id=invitation.id,
+            metadata={"email": invitation.email},
+            request=request,
+        )
         return Response(
             {"invitation_id": str(invitation.id), "status": invitation.status},
             status=status.HTTP_200_OK,
@@ -379,6 +408,13 @@ class MemberInvitationListCreateView(APIView):
             )
         except (PermissionDenied, DjangoValidationError) as exc:
             return _service_error_response(exc)
+        record_event(
+            actor=request.user, action="organization.member.invitation.created",
+            description=f"Membership invitation created for {invitation.email}.",
+            object_type="member_invitation", object_id=invitation.id,
+            metadata={"email": invitation.email, "role": invitation.role.name},
+            request=request,
+        )
         return Response(
             {
                 "invitation_id": str(invitation.id),
