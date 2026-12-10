@@ -97,6 +97,16 @@ class RegisterView(APIView):
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user, organization = register_company(**serializer.validated_data)
+        with organization_context(organization.id):
+            record_event(
+                actor=user,
+                action="organization.created",
+                description="Organization was created during account registration.",
+                object_type="organization",
+                object_id=organization.id,
+                metadata={"business_type": organization.business_type},
+                request=request,
+            )
         login(request._request, user)
         return Response(
             {
