@@ -11,7 +11,7 @@ from apps.access.models import Role, RoleAssignment
 from apps.access.permissions import ALL
 from apps.access.services import get_permissions
 from apps.audit.services import record_event
-from apps.core.tenancy import get_current_org_id
+from apps.core.tenancy import get_current_org_id, organization_context
 from apps.organizations.models import BusinessType, BusinessTypeChange, Membership, Organization
 from apps.organizations.services import change_business_type
 
@@ -118,6 +118,7 @@ class OrganizationProfileView(APIView):
         organization = self.get_object()
         if organization is None:
             return Response({"detail": "Select an organization first."}, status=400)
+        previous_business_type = organization.business_type
         payload = request.data.copy()
         has_business_type = "business_type" in payload
         requested_business_type = payload.pop("business_type", None)
@@ -145,7 +146,22 @@ class OrganizationProfileView(APIView):
                 except DjangoValidationError as exc:
                     detail = getattr(exc, "message_dict", None) or getattr(exc, "messages", [str(exc)])
                     raise serializers.ValidationError(detail)
-        record_event(
+        if has_business_type and organization.business_type != previous_business_type:
+            record_event(
+                actor=request.user,
+                action="organization.business_type.changed",
+                description="The organization's registered business type was changed.",
+                object_type="organization",
+                object_id=organization.id,
+                metadata={
+                    "previous_business_type": previous_business_type,
+                    "new_business_type": organization.business_type,
+                    "reason": reason,
+                },
+                request=request,
+            )
+        if payload:
+            record_event(
             actor=request.user,
             action="organization.profile.updated",
             description="Organization profile settings were updated.",
@@ -200,6 +216,16 @@ class PlatformOrganizationBusinessTypeView(APIView):
             raise serializers.ValidationError(detail)
         except Organization.DoesNotExist:
             return Response({"detail": "Organization not found."}, status=404)
+        with organization_context(organization.id):
+            record_event(
+                actor=request.user,
+                action="organization.business_type.overridden",
+                description="A platform administrator changed the organization's business type.",
+                object_type="organization",
+                object_id=organization.id,
+                metadata={"new_business_type": organization.business_type, "reason": serializer.validated_data["reason"]},
+                request=request,
+            )
         return Response({
             "organization_id": str(organization.id),
             "business_type": organization.business_type,
