@@ -162,14 +162,14 @@ class OrganizationProfileView(APIView):
             )
         if payload:
             record_event(
-            actor=request.user,
-            action="organization.profile.updated",
-            description="Organization profile settings were updated.",
-            object_type="organization",
-            object_id=organization.id,
-            metadata={"fields": sorted(payload.keys())},
-            request=request,
-        )
+                actor=request.user,
+                action="organization.profile.updated",
+                description="Organization profile settings were updated.",
+                object_type="organization",
+                object_id=organization.id,
+                metadata={"fields": sorted(payload.keys())},
+                request=request,
+            )
         return Response(OrganizationProfileSerializer(organization).data)
 
 
