@@ -187,6 +187,9 @@ def test_renter_portal_never_exposes_management_notes_or_history():
     note = call(manager, "post", f"/api/v1/maintenance/{request.json()['id']}/notes/", org,
                 {"note": "Private vendor negotiation details."})
     assert note.status_code == 201
+    assert call(renter, "get", f"/api/v1/maintenance/{request.json()['id']}/history/", org).status_code in (401, 403)
+    assert call(renter, "post", f"/api/v1/maintenance/{request.json()['id']}/notes/", org,
+                {"note": "Renter must not write internal notes"}).status_code in (401, 403)
     renter_view = renter.get("/api/v1/portal/maintenance/")
     assert renter_view.status_code == 200
     renter_payload = renter_view.json()[0]
