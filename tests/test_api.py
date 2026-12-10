@@ -63,7 +63,9 @@ def test_login_success_and_wrong_password(client):
 
 
 def test_me_requires_login(client):
-    assert client.get("/api/v1/me/").status_code == 403
+    response = client.get("/api/v1/me/")
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "not_authenticated"
 
 
 def test_administrator_can_list_roles(client):
