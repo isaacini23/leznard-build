@@ -1,4 +1,5 @@
 from datetime import date
+import uuid
 
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -19,9 +20,16 @@ class AuditEventListView(APIView):
 
         events = AuditEvent.objects.order_by("-created_at", "-id")
         params = request.query_params
-        for key, field in (("action", "action"), ("actor", "actor_id"), ("object_type", "object_type")):
-            if params.get(key):
-                events = events.filter(**{field: params[key]})
+        if params.get("action"):
+            events = events.filter(action=params["action"])
+        if params.get("object_type"):
+            events = events.filter(object_type=params["object_type"])
+        if params.get("actor"):
+            try:
+                actor_id = uuid.UUID(params["actor"])
+            except (TypeError, ValueError):
+                return Response({"actor": ["Use a valid user UUID."]}, status=400)
+            events = events.filter(actor_id=actor_id)
 
         for key, lookup in (("date_from", "created_at__date__gte"), ("date_to", "created_at__date__lte")):
             value = params.get(key)
