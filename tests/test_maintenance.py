@@ -106,3 +106,91 @@ def test_billing_refusals_and_permissions():
     officer = staff_client(org, "Property officer", "po@example.com")
     assert call(officer, "post", f"/api/v1/maintenance/{mid3}/bill/", org, {"post": True}).status_code == 400  # can't post bills
     assert call(officer, "post", f"/api/v1/maintenance/{mid3}/bill/", org, {}).status_code == 200  # draft is fine
+
+def test_manager_filters_assigns_changes_priority_and_records_private_history():
+    c, org = register()
+    prop, unit = setup(c, org)
+    contractor = make_contact(c, org, "Rapid Repairs", "contractor")
+    first = call(c, "post", "/api/v1/maintenance/", org, {
+        "property": prop["id"], "unit": unit["id"], "title": "Broken window",
+        "reported_date": "2027-01-10", "priority": "normal",
+    }).json()
+    second = call(c, "post", "/api/v1/maintenance/", org, {
+        "property": prop["id"], "title": "Roof leak", "reported_date": "2027-02-10",
+        "priority": "urgent",
+    }).json()
+    manager = staff_client(org, "Property officer", "maintenance-manager@example.com")
+
+    filtered = call(manager, "get", "/api/v1/maintenance/?property=" + prop["id"] +
+                    "&priority=normal&reported_from=2027-01-01&reported_to=2027-01-31", org)
+    assert filtered.status_code == 200
+    assert [row["id"] for row in filtered.json()] == [first["id"]]
+    assert call(manager, "get", "/api/v1/maintenance/?status=not-a-status", org).status_code == 400
+    assert call(manager, "get", "/api/v1/maintenance/?priority=critical", org).status_code == 400
+    assert call(manager, "get", "/api/v1/maintenance/?reported_from=bad-date", org).status_code == 400
+    assert call(manager, "get", "/api/v1/maintenance/?reported_from=2027-02-01&reported_to=2027-01-01", org).status_code == 400
+
+    changed = call(manager, "patch", f"/api/v1/maintenance/{first['id']}/", org, {
+        "priority": "high", "assigned_to": contractor["id"],
+    })
+    assert changed.status_code == 200, changed.content
+    assert changed.json()["priority"] == "high"
+    assert changed.json()["assigned_to"] == contractor["id"]
+
+    note = call(manager, "post", f"/api/v1/maintenance/{first['id']}/notes/", org, {
+        "note": "Internal: confirm access with the building supervisor before dispatch."
+    })
+    assert note.status_code == 201, note.content
+    history = call(manager, "get", f"/api/v1/maintenance/{first['id']}/history/", org)
+    assert history.status_code == 200
+    events = history.json()
+    assert any(item["event_type"] == "priority" and item["from_priority"] == "normal"
+               and item["to_priority"] == "high" for item in events)
+    assert any(item["event_type"] == "assignment" for item in events)
+    assert any(item["event_type"] == "note" and "Internal:" in item["note"] for item in events)
+    assert call(manager, "get", f"/api/v1/maintenance/{second['id']}/history/", org).json() == []
+
+
+def test_manager_status_history_permissions_and_cross_organization_isolation():
+    c, org = register()
+    prop, _ = setup(c, org)
+    request = call(c, "post", "/api/v1/maintenance/", org, {
+        "property": prop["id"], "title": "Faulty wiring",
+    }).json()
+    officer = staff_client(org, "Property officer", "officer-maint@example.com")
+    started = call(officer, "post", f"/api/v1/maintenance/{request['id']}/start/", org, {})
+    assert started.status_code == 200
+    history = call(officer, "get", f"/api/v1/maintenance/{request['id']}/history/", org)
+    assert history.status_code == 200
+    assert any(item["event_type"] == "status" and item["from_status"] == "open"
+               and item["to_status"] == "in_progress" for item in history.json())
+
+    employee = staff_client(org, "Employee", "employee-maint@example.com")
+    assert call(employee, "get", f"/api/v1/maintenance/{request['id']}/history/", org).status_code == 403
+    assert call(employee, "post", f"/api/v1/maintenance/{request['id']}/notes/", org,
+                {"note": "Not permitted"}).status_code == 403
+    other, other_org = register("other-maint@example.com", "Other Maintenance Co")
+    assert call(other, "get", f"/api/v1/maintenance/{request['id']}/history/", other_org).status_code == 404
+    assert call(other, "post", f"/api/v1/maintenance/{request['id']}/notes/", other_org,
+                {"note": "Cross-tenant"}).status_code == 404
+
+
+def test_renter_portal_never_exposes_management_notes_or_history():
+    from tests.test_tenant_space import portal_setup
+
+    landlord, org, unit, tenant, tenancy, charge, renter, token = portal_setup()
+    request = renter.post("/api/v1/portal/maintenance/", {
+        "unit": unit["id"], "title": "Water pressure issue",
+    }, content_type="application/json")
+    assert request.status_code == 201, request.content
+    manager = staff_client(org, "Property officer", "portal-maint-manager@example.com")
+    note = call(manager, "post", f"/api/v1/maintenance/{request.json()['id']}/notes/", org,
+                {"note": "Private vendor negotiation details."})
+    assert note.status_code == 201
+    renter_view = renter.get("/api/v1/portal/maintenance/")
+    assert renter_view.status_code == 200
+    renter_payload = renter_view.json()[0]
+    assert "activities" not in renter_payload
+    assert "internal_notes" not in renter_payload
+    assert "Private vendor negotiation details." not in renter_view.content.decode()
+
