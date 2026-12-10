@@ -183,6 +183,8 @@ class _Action(_Base):
                         request=obj,
                         event_type=MaintenanceRequestActivity.EventType.STATUS,
                         summary=f"Status changed from {old_status} to {obj.status}.",
+                        note=(str(request.data.get("reason") or "").strip()
+                              if obj.status == MaintenanceRequest.Status.CANCELLED else ""),
                         from_status=old_status, to_status=obj.status, created_by=request.user,
                     )
         except DjangoValidationError as exc:
