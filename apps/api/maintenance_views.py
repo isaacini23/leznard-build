@@ -13,7 +13,7 @@ from rest_framework.views import APIView
 from apps.access.drf import require
 from apps.contacts.models import Contact
 from apps.properties import services
-from apps.properties.models import MaintenanceRequest, Property, Unit
+from apps.properties.models import MaintenanceRequest, MaintenanceRequestActivity, Property, Unit
 
 
 class MaintenanceSerializer(serializers.ModelSerializer):
@@ -44,6 +44,18 @@ class MaintenanceSerializer(serializers.ModelSerializer):
         self.fields["assigned_to"].queryset = Contact.objects.all()
 
 
+class MaintenanceActivitySerializer(serializers.ModelSerializer):
+    created_by_email = serializers.EmailField(source="created_by.email", read_only=True, default=None)
+
+    class Meta:
+        model = MaintenanceRequestActivity
+        fields = [
+            "id", "event_type", "summary", "note", "from_status", "to_status",
+            "from_priority", "to_priority", "created_at", "created_by_email",
+        ]
+        read_only_fields = fields
+
+
 def _error(exc):
     detail = getattr(exc, "message_dict", None) or getattr(exc, "messages", [str(exc)])
     return Response({"error": {"details": detail}}, status=400)
@@ -61,8 +73,24 @@ class MaintenanceListCreateView(_Base):
         params = request.query_params
         for key, field in (("property", "property_id"), ("unit", "unit_id"), ("status", "status"),
                            ("priority", "priority"), ("category", "category"), ("assigned_to", "assigned_to_id")):
-            if params.get(key):
-                qs = qs.filter(**{field: params[key]})
+            value = params.get(key)
+            if value:
+                if key == "status" and value not in MaintenanceRequest.Status.values:
+                    raise serializers.ValidationError({"status": "Choose a valid maintenance status."})
+                if key == "priority" and value not in MaintenanceRequest.Priority.values:
+                    raise serializers.ValidationError({"priority": "Choose a valid maintenance priority."})
+                qs = qs.filter(**{field: value})
+        try:
+            reported_from = _date(params.get("reported_from"), "reported_from")
+            reported_to = _date(params.get("reported_to"), "reported_to")
+        except DjangoValidationError as exc:
+            return _error(exc)
+        if reported_from and reported_to and reported_from > reported_to:
+            raise serializers.ValidationError({"reported_to": "The end date cannot be before the start date."})
+        if reported_from:
+            qs = qs.filter(reported_date__gte=reported_from)
+        if reported_to:
+            qs = qs.filter(reported_date__lte=reported_to)
         if params.get("active") == "1":
             qs = qs.filter(status__in=("open", "in_progress"))
         return Response(MaintenanceSerializer(qs, many=True).data)
@@ -97,7 +125,28 @@ class MaintenanceDetailView(_Base):
         serializer.is_valid(raise_exception=True)
         try:
             with transaction.atomic():
+                previous_priority = obj.priority
+                previous_assigned_to = obj.assigned_to_id
+                changed_fields = set(serializer.validated_data)
                 obj = serializer.save()
+                if previous_priority != obj.priority:
+                    MaintenanceRequestActivity.objects.create(
+                        request=obj, event_type=MaintenanceRequestActivity.EventType.PRIORITY,
+                        summary=f"Priority changed from {previous_priority} to {obj.priority}.",
+                        from_priority=previous_priority, to_priority=obj.priority, created_by=request.user,
+                    )
+                if previous_assigned_to != obj.assigned_to_id:
+                    assigned_name = obj.assigned_to.display_name if obj.assigned_to_id else "Unassigned"
+                    MaintenanceRequestActivity.objects.create(
+                        request=obj, event_type=MaintenanceRequestActivity.EventType.ASSIGNMENT,
+                        summary=f"Responsible contractor changed to {assigned_name}.",
+                        created_by=request.user,
+                    )
+                if changed_fields - {"priority", "assigned_to"}:
+                    MaintenanceRequestActivity.objects.create(
+                        request=obj, event_type=MaintenanceRequestActivity.EventType.UPDATE,
+                        summary="Maintenance request details updated.", created_by=request.user,
+                    )
         except DjangoValidationError as exc:
             return _error(exc)
         return Response(MaintenanceSerializer(obj).data)
@@ -122,10 +171,20 @@ class _Action(_Base):
         raise NotImplementedError
 
     def post(self, request, pk):
-        if not MaintenanceRequest.objects.filter(pk=pk).exists():
+        before = MaintenanceRequest.objects.filter(pk=pk).first()
+        if before is None:
             return Response(status=404)
+        old_status = before.status
         try:
-            obj = self.run(request, pk)
+            with transaction.atomic():
+                obj = self.run(request, pk)
+                if old_status != obj.status:
+                    MaintenanceRequestActivity.objects.create(
+                        request=obj,
+                        event_type=MaintenanceRequestActivity.EventType.STATUS,
+                        summary=f"Status changed from {old_status} to {obj.status}.",
+                        from_status=old_status, to_status=obj.status, created_by=request.user,
+                    )
         except DjangoValidationError as exc:
             return _error(exc)
         return Response(MaintenanceSerializer(obj).data)
@@ -156,6 +215,43 @@ class MaintenanceCompleteView(_Action):
 class MaintenanceCancelView(_Action):
     def run(self, request, pk):
         return services.cancel_maintenance(pk, reason=str(request.data.get("reason") or ""))
+
+
+class MaintenanceHistoryView(_Base):
+    """Private management audit trail. Renter portal serializers never expose these rows."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), require("properties.maintenance.manage")()]
+
+    def get(self, request, pk):
+        obj = MaintenanceRequest.objects.filter(pk=pk).first()
+        if obj is None:
+            return Response(status=404)
+        activities = obj.activities.select_related("created_by").all()
+        return Response(MaintenanceActivitySerializer(activities, many=True).data)
+
+
+class MaintenanceNoteView(_Base):
+    """Add a private note visible only to users with maintenance management permission."""
+
+    def get_permissions(self):
+        return [IsAuthenticated(), require("properties.maintenance.manage")()]
+
+    def post(self, request, pk):
+        obj = MaintenanceRequest.objects.filter(pk=pk).first()
+        if obj is None:
+            return Response(status=404)
+        note_serializer = serializers.Serializer(data=request.data)
+        note_serializer.fields["note"] = serializers.CharField(
+            allow_blank=False, trim_whitespace=True, max_length=5000
+        )
+        note_serializer.is_valid(raise_exception=True)
+        activity = MaintenanceRequestActivity.objects.create(
+            request=obj, event_type=MaintenanceRequestActivity.EventType.NOTE,
+            summary="Internal management note added.",
+            note=note_serializer.validated_data["note"], created_by=request.user,
+        )
+        return Response(MaintenanceActivitySerializer(activity).data, status=status.HTTP_201_CREATED)
 
 
 class MaintenanceBillView(_Action):
