@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 
 import pytest
+from rest_framework.test import APIClient
 from django.core.management import call_command
 
 from apps.accounting.models import Account
@@ -161,9 +162,9 @@ def test_tenant_sees_only_their_own_rent_deposit_and_can_report_a_repair():
 def test_portal_is_private_to_the_tenant_and_invites_are_single_use():
     c, org, unit, tenant, tenancy, charge, t, token = portal_setup()
     # the landlord's staff and strangers have no portal access
-    assert c.get("/api/v1/portal/").status_code == 400
+    assert c.get("/api/v1/portal/").status_code == 403
     stranger, _ = register("stranger@example.com", "Stranger Co")
-    assert stranger.get("/api/v1/portal/rent/").status_code == 400
+    assert stranger.get("/api/v1/portal/rent/").status_code == 403
     # the code cannot be used again, by another user or the same one
     assert stranger.post("/api/v1/portal/accept/", {"token": token}, content_type="application/json").status_code == 400
     assert t.post("/api/v1/portal/accept/", {"token": token}, content_type="application/json").status_code == 400
@@ -189,3 +190,152 @@ def test_second_tenant_data_never_leaks_and_invite_rules():
     assert call(c, "post", f"/api/v1/contacts/{tenant['id']}/portal-invite/", org, {}).status_code == 400  # already linked
     emp = staff_client(org, "Employee", "emp2@example.com")
     assert call(emp, "post", f"/api/v1/contacts/{t2['id']}/portal-invite/", org, {}).status_code == 403
+
+
+
+# ---- renter portal API: tenancy, schedules, invoices and receipts -------------------------
+
+
+def test_renter_can_read_only_their_own_tenancy_schedule_and_invoice():
+    c, org, unit, tenant, tenancy, charge, renter, _ = portal_setup()
+
+    tenancies = renter.get("/api/v1/portal/tenancies/")
+    assert tenancies.status_code == 200
+    assert len(tenancies.json()) == 1
+    assert tenancies.json()[0]["id"] == tenancy["id"]
+    assert tenancies.json()[0]["property"]["name"] == "Rent Court"
+    assert tenancies.json()[0]["unit"]["label"] == "A1"
+    assert tenancies.json()[0]["status"] == "active"
+
+    detail = renter.get(f"/api/v1/portal/tenancies/{tenancy['id']}/")
+    assert detail.status_code == 200
+    assert detail.json()["rent_amount"] == "120000.00"
+
+    schedules = renter.get("/api/v1/portal/rent-schedules/")
+    assert schedules.status_code == 200
+    assert len(schedules.json()) == 1
+    assert schedules.json()[0]["tenancy_id"] == tenancy["id"]
+    assert schedules.json()[0]["next_invoice_date"] == "2027-02-28"
+
+    invoices = renter.get("/api/v1/portal/invoices/")
+    assert invoices.status_code == 200
+    assert len(invoices.json()) == 1
+    invoice = invoices.json()[0]
+    assert invoice["id"] == charge["invoice_id"]
+    assert invoice["number"]
+    assert invoice["total"] == "120000.0000"
+    assert invoice["amount_due"] == "120000.0000"
+    assert invoice["lines"]
+
+    invoice_detail = renter.get(f"/api/v1/portal/invoices/{charge['invoice_id']}/")
+    assert invoice_detail.status_code == 200
+    assert invoice_detail.json()["id"] == charge["invoice_id"]
+
+
+def test_renter_invoice_and_receipt_history_excludes_another_renter():
+    c, org, unit, tenant, tenancy, charge, renter, _ = portal_setup()
+
+    # Create a second renter and a separate posted rent invoice in the same company.
+    prop = make_property(c, org, "Another Rent Court").json()
+    unit2 = call(
+        c, "post", f"/api/v1/properties/{prop['id']}/units/", org,
+        {"label": "B1", "unit_type": "flat"},
+    ).json()
+    tenant2 = make_contact(c, org, "Bola Tenant", "tenant")
+    tenancy2 = call(c, "post", "/api/v1/tenancies/", org, {
+        "unit": unit2["id"], "tenant": tenant2["id"], "start_date": "2027-01-31",
+        "rent_amount": "50000", "rent_frequency": "monthly",
+    }).json()
+    assert call(c, "post", f"/api/v1/tenancies/{tenancy2['id']}/activate/", org).status_code == 200
+    schedule2 = configure_schedule(c, org, tenancy2, next_date="2027-01-31")
+    charge2 = call(
+        c, "post", f"/api/v1/rent-schedules/{schedule2['id']}/generate/", org, {"post": True}
+    ).json()
+
+    bank = _bank(org)
+    own_payment = call(
+        c, "post", f"/api/v1/rent-charges/{charge['id']}/pay/", org,
+        {"account": str(bank), "amount": "20000", "reference": "RENTER-OWN-001"},
+    )
+    other_payment = call(
+        c, "post", f"/api/v1/rent-charges/{charge2['id']}/pay/", org,
+        {"account": str(bank), "reference": "OTHER-RENTER-001"},
+    )
+    assert own_payment.status_code == 200, own_payment.content
+    assert other_payment.status_code == 200, other_payment.content
+
+    invoices = renter.get("/api/v1/portal/invoices/").json()
+    assert [row["id"] for row in invoices] == [charge["invoice_id"]]
+    assert renter.get(f"/api/v1/portal/invoices/{charge2['invoice_id']}/").status_code == 404
+
+    payments = renter.get("/api/v1/portal/payments/")
+    assert payments.status_code == 200
+    assert len(payments.json()) == 1
+    assert payments.json()[0]["reference"] == "RENTER-OWN-001"
+    assert payments.json()[0]["amount_allocated_to_rent"] == "20000.0000"
+
+    receipts = renter.get("/api/v1/portal/receipts/")
+    assert receipts.status_code == 200
+    assert [row["id"] for row in receipts.json()] == [payments.json()[0]["id"]]
+    assert all(row["reference"] != "OTHER-RENTER-001" for row in receipts.json())
+
+
+def test_renter_cannot_access_another_renters_tenancy_or_another_organization():
+    c, org, unit, tenant, tenancy, charge, renter, _ = portal_setup()
+
+    other_prop = make_property(c, org, "Other Tenant Property").json()
+    other_unit = call(
+        c, "post", f"/api/v1/properties/{other_prop['id']}/units/", org,
+        {"label": "C1", "unit_type": "flat"},
+    ).json()
+    other_tenant = make_contact(c, org, "Other Tenant", "tenant")
+    other_tenancy = call(c, "post", "/api/v1/tenancies/", org, {
+        "unit": other_unit["id"], "tenant": other_tenant["id"],
+        "start_date": "2027-01-01", "rent_amount": "40000",
+    }).json()
+    call(c, "post", f"/api/v1/tenancies/{other_tenancy['id']}/activate/", org)
+
+    assert renter.get(
+        f"/api/v1/portal/tenancies/{other_tenancy['id']}/"
+    ).status_code == 404
+
+    other_company, other_org = register("another-owner@example.com", "Other Organization")
+    _, _, _, foreign_tenancy, _ = setup_rent(other_company, other_org)
+    assert renter.get(
+        f"/api/v1/portal/tenancies/{foreign_tenancy['id']}/"
+    ).status_code == 404
+    assert renter.get(
+        f"/api/v1/portal/tenancies/?company={other_org}"
+    ).status_code == 403
+
+
+def test_portal_empty_states_and_unauthenticated_requests():
+    unauthenticated = APIClient()
+    for url in (
+        "/api/v1/portal/tenancies/",
+        "/api/v1/portal/rent-schedules/",
+        "/api/v1/portal/invoices/",
+        "/api/v1/portal/payments/",
+        "/api/v1/portal/receipts/",
+    ):
+        assert unauthenticated.get(url).status_code in (401, 403)
+
+    landlord, org = register("landlord-empty@example.com", "Empty Portal Co")
+    tenant = make_contact(landlord, org, "Tenant Without Lease", "tenant")
+    invitation = call(
+        landlord, "post", f"/api/v1/contacts/{tenant['id']}/portal-invite/", org, {}
+    )
+    assert invitation.status_code == 201
+    renter, _ = register("empty-renter@example.com", "Renter Personal Account")
+    accepted = renter.post(
+        "/api/v1/portal/accept/", {"token": invitation.json()["token"]},
+        content_type="application/json",
+    )
+    assert accepted.status_code == 201
+
+    assert renter.get("/api/v1/portal/tenancies/").json() == []
+    assert renter.get("/api/v1/portal/rent-schedules/").json() == []
+    assert renter.get("/api/v1/portal/invoices/").json() == []
+    assert renter.get("/api/v1/portal/payments/").json() == []
+    assert renter.get("/api/v1/portal/receipts/").json() == []
+    assert renter.get("/api/v1/portal/rent/").json() == []
