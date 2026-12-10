@@ -55,6 +55,7 @@ INSTALLED_APPS = [
     'apps.access',
     "rest_framework",
     "apps.api",
+    "apps.audit",
     "apps.accounts",
     "apps.contacts",
     "apps.accounting",
