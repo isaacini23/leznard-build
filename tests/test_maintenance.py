@@ -187,6 +187,9 @@ def test_renter_portal_never_exposes_management_notes_or_history():
     note = call(manager, "post", f"/api/v1/maintenance/{request.json()['id']}/notes/", org,
                 {"note": "Private vendor negotiation details."})
     assert note.status_code == 201
+    cancelled = call(manager, "post", f"/api/v1/maintenance/{request.json()['id']}/cancel/", org,
+                     {"reason": "Confidential settlement details"})
+    assert cancelled.status_code == 200
     assert call(renter, "get", f"/api/v1/maintenance/{request.json()['id']}/history/", org).status_code in (401, 403)
     assert call(renter, "post", f"/api/v1/maintenance/{request.json()['id']}/notes/", org,
                 {"note": "Renter must not write internal notes"}).status_code in (401, 403)
@@ -196,4 +199,5 @@ def test_renter_portal_never_exposes_management_notes_or_history():
     assert "activities" not in renter_payload
     assert "internal_notes" not in renter_payload
     assert "Private vendor negotiation details." not in renter_view.content.decode()
+    assert "Confidential settlement details" not in renter_view.content.decode()
 
