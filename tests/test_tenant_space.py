@@ -300,7 +300,7 @@ def test_renter_cannot_access_another_renters_tenancy_or_another_organization():
     ).status_code == 404
 
     other_company, other_org = register("another-owner@example.com", "Other Organization")
-    _, _, _, foreign_tenancy, _ = setup_rent(other_company, other_org)
+    _, _, foreign_tenancy, _ = setup_rent(other_company, other_org)
     assert renter.get(
         f"/api/v1/portal/tenancies/{foreign_tenancy['id']}/"
     ).status_code == 404
