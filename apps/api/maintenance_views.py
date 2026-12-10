@@ -44,6 +44,10 @@ class MaintenanceSerializer(serializers.ModelSerializer):
         self.fields["assigned_to"].queryset = Contact.objects.all()
 
 
+class MaintenanceNoteInputSerializer(serializers.Serializer):
+    note = serializers.CharField(allow_blank=False, trim_whitespace=True, max_length=5000)
+
+
 class MaintenanceActivitySerializer(serializers.ModelSerializer):
     created_by_email = serializers.EmailField(source="created_by.email", read_only=True, default=None)
 
@@ -243,10 +247,7 @@ class MaintenanceNoteView(_Base):
         obj = MaintenanceRequest.objects.filter(pk=pk).first()
         if obj is None:
             return Response(status=404)
-        note_serializer = serializers.Serializer(data=request.data)
-        note_serializer.fields["note"] = serializers.CharField(
-            allow_blank=False, trim_whitespace=True, max_length=5000
-        )
+        note_serializer = MaintenanceNoteInputSerializer(data=request.data)
         note_serializer.is_valid(raise_exception=True)
         activity = MaintenanceRequestActivity.objects.create(
             request=obj, event_type=MaintenanceRequestActivity.EventType.NOTE,
