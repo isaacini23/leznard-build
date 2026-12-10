@@ -10,8 +10,7 @@ def record_event(*, actor=None, action, description, object_type="", object_id="
     ip_address = None
     user_agent = ""
     if request is not None:
-        forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
-        ip_address = forwarded.split(",", 1)[0].strip() if forwarded else request.META.get("REMOTE_ADDR")
+        ip_address = request.META.get("REMOTE_ADDR")
         user_agent = request.META.get("HTTP_USER_AGENT", "")[:500]
     return AuditEvent.objects.create(
         actor=actor,
