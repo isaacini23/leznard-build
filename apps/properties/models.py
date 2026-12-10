@@ -630,6 +630,12 @@ class MaintenanceRequestActivity(TenantModel):
     to_status = models.CharField(max_length=12, choices=MaintenanceRequest.Status.choices, blank=True)
     from_priority = models.CharField(max_length=10, choices=MaintenanceRequest.Priority.choices, blank=True)
     to_priority = models.CharField(max_length=10, choices=MaintenanceRequest.Priority.choices, blank=True)
+    from_assigned_to = models.ForeignKey(
+        Contact, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    to_assigned_to = models.ForeignKey(
+        Contact, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="property_maintenance_activities",
