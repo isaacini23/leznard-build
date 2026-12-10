@@ -648,6 +648,10 @@ class MaintenanceRequestActivity(TenantModel):
     def clean(self):
         super().clean()
         _same_company(self, "request", self.request)
+        for field in ("from_assigned_to", "to_assigned_to"):
+            contact = getattr(self, field)
+            if contact is not None:
+                _same_company(self, field, contact)
 
     def save(self, *args, **kwargs):
         if self.organization_id is None:
