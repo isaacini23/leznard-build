@@ -2,7 +2,7 @@ import pytest
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError
 
-from apps.access.models import AccountantAccessGrant, Role, RoleAssignment
+from apps.access.models import AccountantAccessGrant, Invitation, Role, RoleAssignment
 from apps.access.services import (
     accept_accountant_invitation,
     create_accountant_invitation,
@@ -379,3 +379,55 @@ def test_existing_user_can_create_company_then_accept_accountant_invitation(
     )
     assert str(grant.organization_id) == client_org_id
     assert grant.permissions == ["reports.report.view"]
+
+
+@pytest.mark.django_db
+def test_firm_invitation_list_includes_accepted_client_and_approved_grant(
+    client, user_a, org_a, org_b
+):
+    client_owner = User.objects.create_user(
+        email="directory-client@example.com",
+        password="pass12345!",
+    )
+    Membership.objects.create(
+        user=client_owner,
+        organization=org_b,
+        status=Membership.Status.ACTIVE,
+    )
+
+    with organization_context(org_a.id):
+        create_default_roles(org_a)
+        RoleAssignment.objects.create(
+            user=user_a,
+            role=Role.objects.get(name="Administrator"),
+        )
+        invitation, token = create_accountant_invitation(
+            invited_by=user_a,
+            email=client_owner.email,
+            requested_permissions=["reports.report.view", "accounting.journal.view"],
+        )
+
+    grant = accept_accountant_invitation(
+        token=token,
+        accepted_by=client_owner,
+        client_organization_id=org_b.id,
+        approved_permissions=["reports.report.view"],
+    )
+
+    client.force_login(user_a)
+    response = client.get(
+        "/api/v1/accountant-invitations/list/",
+        HTTP_X_ORGANIZATION_ID=str(org_a.id),
+    )
+
+    assert response.status_code == 200
+    item = next(row for row in response.json() if row["id"] == str(invitation.id))
+    assert item["status"] == Invitation.Status.ACCEPTED
+    assert item["accepted_organization_id"] == str(org_b.id)
+    assert item["accepted_organization_name"] == org_b.name
+    assert item["accepted_organization_business_type"] == org_b.business_type
+    assert item["grant"] == {
+        "id": str(grant.id),
+        "status": AccountantAccessGrant.Status.ACTIVE,
+        "permissions": ["reports.report.view"],
+    }

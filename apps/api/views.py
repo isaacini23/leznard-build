@@ -19,7 +19,7 @@ from apps.access.services import (
 from apps.accounting.models import AccountingPeriod
 from apps.accounting.periods import close_period, reopen_period
 from apps.accounting.reports import income_statement, trial_balance
-from apps.core.tenancy import get_current_org_id
+from apps.core.tenancy import get_current_org_id, organization_context
 from apps.organizations.models import Membership
 
 from .registration import create_company_for_user, register_company
@@ -254,26 +254,47 @@ class AccountantInvitationListView(APIView):
     permission_classes = [IsAuthenticated, require("access.user.invite")]
 
     def get(self, request):
+        firm_id = get_current_org_id()
         invitations = Invitation.objects.filter(
             kind=Invitation.Kind.ACCOUNTANT_CLIENT
-        ).order_by("-created_at")
-        return Response(
-            [
-                {
-                    "id": str(item.id),
-                    "email": item.email,
-                    "status": item.status,
-                    "requested_permissions": item.requested_permissions,
-                    "expires_at": item.expires_at,
-                    "accepted_at": item.accepted_at,
-                    "accepted_organization_id": (
-                        str(item.accepted_organization_id)
-                        if item.accepted_organization_id else None
-                    ),
-                }
-                for item in invitations
-            ]
-        )
+        ).select_related("accepted_organization").order_by("-created_at")
+        payload = []
+        for item in invitations:
+            accepted_organization = item.accepted_organization
+            grant_payload = None
+            if accepted_organization is not None:
+                # Grants are owned by the client tenant. Switch into that tenant
+                # explicitly and return only the grant belonging to this firm.
+                with organization_context(accepted_organization.id):
+                    grant = AccountantAccessGrant.objects.filter(
+                        accountant_organization_id=firm_id
+                    ).first()
+                if grant is not None:
+                    grant_payload = {
+                        "id": str(grant.id),
+                        "status": grant.status,
+                        "permissions": grant.permissions,
+                    }
+            payload.append({
+                "id": str(item.id),
+                "email": item.email,
+                "status": item.status,
+                "requested_permissions": item.requested_permissions,
+                "expires_at": item.expires_at,
+                "accepted_at": item.accepted_at,
+                "accepted_organization_id": (
+                    str(item.accepted_organization_id)
+                    if item.accepted_organization_id else None
+                ),
+                "accepted_organization_name": (
+                    accepted_organization.name if accepted_organization else None
+                ),
+                "accepted_organization_business_type": (
+                    accepted_organization.business_type if accepted_organization else None
+                ),
+                "grant": grant_payload,
+            })
+        return Response(payload)
 
 
 class AccountantAccessGrantListView(APIView):
