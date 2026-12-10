@@ -1,4 +1,6 @@
 import builtins
+
+from django.conf import settings
 import uuid
 from decimal import Decimal
 from pathlib import Path
@@ -600,6 +602,46 @@ class MaintenanceRequest(TenantModel):
             raise ValidationError({"actual_cost": "Cost cannot be negative."})
         if self.completed_date and self.reported_date and self.completed_date < self.reported_date:
             raise ValidationError({"completed_date": "Completion cannot be before the report date."})
+
+    def save(self, *args, **kwargs):
+        if self.organization_id is None:
+            self.organization_id = get_current_org_id()
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+
+class MaintenanceRequestActivity(TenantModel):
+    """Private management audit trail and internal notes for a maintenance request."""
+
+    class EventType(models.TextChoices):
+        NOTE = "note", "Internal note"
+        STATUS = "status", "Status changed"
+        PRIORITY = "priority", "Priority changed"
+        ASSIGNMENT = "assignment", "Assignment changed"
+        UPDATE = "update", "Request updated"
+
+    request = models.ForeignKey(
+        MaintenanceRequest, on_delete=models.PROTECT, related_name="activities"
+    )
+    event_type = models.CharField(max_length=16, choices=EventType.choices)
+    summary = models.CharField(max_length=300, blank=True)
+    note = models.TextField(blank=True)
+    from_status = models.CharField(max_length=12, choices=MaintenanceRequest.Status.choices, blank=True)
+    to_status = models.CharField(max_length=12, choices=MaintenanceRequest.Status.choices, blank=True)
+    from_priority = models.CharField(max_length=10, choices=MaintenanceRequest.Priority.choices, blank=True)
+    to_priority = models.CharField(max_length=10, choices=MaintenanceRequest.Priority.choices, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="property_maintenance_activities",
+    )
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [models.Index(fields=["organization", "request", "created_at"], name="maint_activity_req_idx")]
+
+    def clean(self):
+        super().clean()
+        _same_company(self, "request", self.request)
 
     def save(self, *args, **kwargs):
         if self.organization_id is None:
