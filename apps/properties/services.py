@@ -355,8 +355,9 @@ def cancel_maintenance(request_id, *, reason=""):
     obj = _maintenance_for_update(request_id)
     if obj.status in (MaintenanceRequest.Status.COMPLETED, MaintenanceRequest.Status.CANCELLED):
         raise ValidationError({"status": "A finished request cannot be cancelled."})
+    # Cancellation reasons are management-only audit information. Keep them out of
+    # resolution_notes, which is intentionally returned to renters as a public summary.
     obj.status = MaintenanceRequest.Status.CANCELLED
-    obj.resolution_notes = reason or obj.resolution_notes
     obj.save()
     return obj
 

@@ -103,6 +103,8 @@ urlpatterns = [
     path("maintenance/<uuid:pk>/start/", maintenance_views.MaintenanceStartView.as_view()),
     path("maintenance/<uuid:pk>/complete/", maintenance_views.MaintenanceCompleteView.as_view()),
     path("maintenance/<uuid:pk>/cancel/", maintenance_views.MaintenanceCancelView.as_view()),
+    path("maintenance/<uuid:pk>/history/", maintenance_views.MaintenanceHistoryView.as_view()),
+    path("maintenance/<uuid:pk>/notes/", maintenance_views.MaintenanceNoteView.as_view()),
     path("maintenance/<uuid:pk>/bill/", maintenance_views.MaintenanceBillView.as_view()),
     path("tenancies/", property_views.TenancyListCreateView.as_view()),
     path("tenancies/<uuid:pk>/", property_views.TenancyDetailView.as_view()),
