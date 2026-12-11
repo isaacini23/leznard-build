@@ -103,7 +103,7 @@ function cellText(value) {
   return String(value);
 }
 
-function DataSection({ section }) {
+function DataSection({ section, onNavigate }) {
   const rows = section.rows || [];
   const columns = rows.length
     ? Object.keys(rows[0]).filter((key) => !['organization', 'organization_id'].includes(key)).slice(0, 6)
@@ -116,9 +116,17 @@ function DataSection({ section }) {
           <h2 className="text-sm font-semibold text-slate-900">{section.title}</h2>
           <p className="mt-0.5 text-xs text-slate-500">{section.path}</p>
         </div>
-        <span className="rounded-full bg-purple-50 px-2.5 py-1 text-xs font-medium text-purple-800">
-          {section.total} {section.total === 1 ? 'record' : 'records'}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="rounded-full bg-purple-50 px-2.5 py-1 text-xs font-medium text-purple-800">
+            {section.total} {section.total === 1 ? 'record' : 'records'}
+          </span>
+          {(section.previous || section.next) && (
+            <div className="flex items-center gap-1">
+              <button type="button" disabled={!section.previous} onClick={() => onNavigate(section, section.previous)} className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 disabled:opacity-40">Previous</button>
+              <button type="button" disabled={!section.next} onClick={() => onNavigate(section, section.next)} className="rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-600 disabled:opacity-40">Next</button>
+            </div>
+          )}
+        </div>
       </div>
 
       {section.error ? (
@@ -139,7 +147,7 @@ function DataSection({ section }) {
               <tr>{columns.map((column) => <th key={column} className="px-4 py-3 font-semibold">{labelFor(column)}</th>)}</tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {rows.slice(0, 25).map((row, index) => (
+              {rows.map((row, index) => (
                 <tr key={row.id || row.uuid || index} className="align-top hover:bg-slate-50/70">
                   {columns.map((column) => (
                     <td key={column} className="max-w-[280px] px-4 py-3 text-slate-700">
@@ -150,9 +158,9 @@ function DataSection({ section }) {
               ))}
             </tbody>
           </table>
-          {section.total > rows.length && (
+          {section.total > rows.length && !section.next && (
             <p className="border-t border-slate-100 px-4 py-2 text-[11px] text-slate-500">
-              Showing {rows.length} records returned by this API response out of {section.total}. Pagination controls will be added with the relevant list workflow.
+              Showing {rows.length} records returned by this API response out of {section.total}.
             </p>
           )}
         </div>
@@ -205,14 +213,14 @@ export default function WorkspaceModuleView({ organizationId, moduleId, title })
             try {
               const response = await apiRequest(path, { organizationId, signal: controller.signal });
               const rows = rowsFrom(response);
-              return { title: `${project.name || 'Project'} · ${nestedTitle}`, path, rows, total: countFrom(response, rows) };
+              return { title: `${project.name || 'Project'} · ${nestedTitle}`, path, rows, total: countFrom(response, rows), next: response?.next || null, previous: response?.previous || null };
             } catch (error) {
               return { title: `${project.name || 'Project'} · ${nestedTitle}`, path, rows: [], total: 0, error: error.message || 'Unable to load records.' };
             }
           }));
           if (active) {
             const projectRows = projects.length
-              ? [{ title: 'Construction projects', path: '/projects/', rows: projects, total: countFrom(projectResponse, projects) }]
+              ? [{ title: 'Construction projects', path: '/projects/', rows: projects, total: countFrom(projectResponse, projects), next: projectResponse?.next || null, previous: projectResponse?.previous || null }]
               : [{ title: 'Construction projects', path: '/projects/', rows: [], total: 0 }];
             setSections([...projectRows, ...nestedResults]);
           }
@@ -232,7 +240,7 @@ export default function WorkspaceModuleView({ organizationId, moduleId, title })
               signal: controller.signal,
             });
             const rows = rowsFrom(response);
-            return { title: endpoint.title, path: endpoint.path, rows, total: countFrom(response, rows) };
+            return { title: endpoint.title, path: endpoint.path, rows, total: countFrom(response, rows), next: response?.next || null, previous: response?.previous || null };
           } catch (error) {
             return { title: endpoint.title, path: endpoint.path, rows: [], total: 0, error: error.message || 'Unable to load records.' };
           }
@@ -256,6 +264,26 @@ export default function WorkspaceModuleView({ organizationId, moduleId, title })
       controller.abort();
     };
   }, [organizationId, moduleId, refreshKey]);
+
+  const navigatePage = async (section, targetUrl) => {
+    if (!targetUrl) return;
+    setRefreshing(true);
+    try {
+      // Keep the request on the configured API base; reuse only the pagination query.
+      const query = new URL(targetUrl, window.location.origin).search;
+      const response = await apiRequest(`${section.path}${query}`, { organizationId });
+      const rows = rowsFrom(response);
+      setSections((current) => current.map((item) => item.title === section.title && item.path === section.path
+        ? { ...item, rows, total: countFrom(response, rows), next: response?.next || null, previous: response?.previous || null, error: '' }
+        : item));
+    } catch (error) {
+      setSections((current) => current.map((item) => item.title === section.title && item.path === section.path
+        ? { ...item, error: error.message || 'Unable to load this page of records.' }
+        : item));
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -287,7 +315,7 @@ export default function WorkspaceModuleView({ organizationId, moduleId, title })
               Some endpoints could not be loaded. This may be due to your organization role or the endpoint not being enabled for this company.
             </div>
           )}
-          {sections.map((section) => <DataSection key={section.path + section.title} section={section} />)}
+          {sections.map((section) => <DataSection key={section.path + section.title} section={section} onNavigate={navigatePage} />)}
           <p className="text-[11px] text-slate-400">This view does not create, edit, post or delete records. Those workflows will be enabled only after their forms and permission checks are connected.</p>
         </>
       )}
