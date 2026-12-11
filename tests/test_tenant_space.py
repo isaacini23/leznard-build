@@ -142,6 +142,7 @@ def test_tenant_sees_only_their_own_rent_deposit_and_can_report_a_repair():
     home = t.get("/api/v1/portal/").json()
     assert home["tenant"] == "Ada Tenant" and home["tenancies"][0]["unit"] == "A1"
     assert home["tenancies"][0]["unit_id"] == unit["id"]
+    assert home["base_currency"] == "NGN"
     rent = t.get("/api/v1/portal/rent/").json()
     assert len(rent) == 1 and rent[0]["balance"] == "120000.00" and rent[0]["status"] in ("overdue", "due")
     call(c, "post", f"/api/v1/rent-charges/{charge['id']}/pay/", org, {"account": str(_bank(org)), "amount": "20000"})
