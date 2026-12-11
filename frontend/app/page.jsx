@@ -1399,12 +1399,10 @@ export default function App() {
               </button>
             </form>
 
-            <p className="mt-5 text-center text-sm text-slate-600">
-              New to Leznard?{' '}
-              <Link href="/register" className="font-semibold text-purple-700 hover:text-purple-900 hover:underline">
-                Create your account
-              </Link>
-            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm text-slate-600">
+              <span>New to Leznard? <Link href="/register" className="font-semibold text-purple-700 hover:text-purple-900 hover:underline">Create your account</Link></span>
+              <Link href="/tenant-portal" className="font-semibold text-purple-700 hover:text-purple-900 hover:underline">Tenant portal</Link>
+            </div>
 
             <div className="mt-6 pt-5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
               <span>Organization-level access controls</span>
@@ -1470,6 +1468,7 @@ export default function App() {
               <Building2 className="w-8 h-8 text-slate-400 mx-auto mb-3" />
               <h3 className="font-semibold text-slate-900">No organizations available</h3>
               <p className="text-sm text-slate-500 mt-1">Your account does not currently have an active organization membership.</p>
+              <Link href="/tenant-portal" className="mt-4 inline-flex rounded-lg bg-purple-700 px-4 py-2 text-xs font-semibold text-white hover:bg-purple-800">Open tenant portal</Link>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -1569,7 +1568,11 @@ export default function App() {
         <div className="min-w-0 flex-1 flex flex-col">
           <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0"><button onClick={() => setMobileMenuOpen(true)} className="lg:hidden p-2 rounded-lg border border-slate-200 text-slate-600"><Menu className="w-4 h-4" /></button><div className="min-w-0"><p className="text-xs text-slate-500">Organization workspace</p><p className="text-sm font-semibold truncate">{orgName}</p></div></div>
-            <div className="flex items-center gap-2 shrink-0"><button onClick={() => {setWorkspaceSummary(null);setAuthScreenMode('portal');setActiveNav('dashboard');}} className="text-xs font-medium text-slate-600 px-3 py-2 rounded-lg border border-slate-200 bg-white">Switch workspace</button><button onClick={async()=>{setLoginError('');try{await apiRequest('/logout/',{method:'POST'});window.sessionStorage.removeItem('leznard:selectedOrganizationId');setCurrentUser(null);setOrganizations([]);setSelectedOrganization(null);setActiveWorkspaceId(null);setWorkspaceSummary(null);setAuthScreenMode('login');}catch(error){setLoginError(error.message||'Sign out failed. Your session is still active.');}}} className="text-xs font-medium text-white bg-purple-700 hover:bg-purple-800 rounded-lg px-3 py-2">Sign out</button></div>
+            <div className="flex items-center gap-2 shrink-0">
+              {businessType === 'accounting_firm' && <Link href="/accounting-practice" className="rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-xs font-semibold text-purple-800 hover:bg-purple-100">Open firm workspace</Link>}
+              <button onClick={() => {setWorkspaceSummary(null);setAuthScreenMode('portal');setActiveNav('dashboard');}} className="text-xs font-medium text-slate-600 px-3 py-2 rounded-lg border border-slate-200 bg-white">Switch workspace</button>
+              <button onClick={async()=>{setLoginError('');try{await apiRequest('/logout/',{method:'POST'});window.sessionStorage.removeItem('leznard:selectedOrganizationId');setCurrentUser(null);setOrganizations([]);setSelectedOrganization(null);setActiveWorkspaceId(null);setWorkspaceSummary(null);setAuthScreenMode('login');}catch(error){setLoginError(error.message||'Sign out failed. Your session is still active.');}}} className="text-xs font-medium text-white bg-purple-700 hover:bg-purple-800 rounded-lg px-3 py-2">Sign out</button>
+            </div>
           </header>
           <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto space-y-6">
             {loginError && <p role="alert" className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">{loginError}</p>}
