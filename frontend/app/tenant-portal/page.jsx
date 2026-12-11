@@ -8,9 +8,9 @@ import {
   Loader2, LogOut, Plus, Receipt, ShieldCheck, Wrench, X
 } from 'lucide-react';
 
-const money = (value) => {
+const money = (value, currency = 'NGN') => {
   const amount = Number(value || 0);
-  return new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 2 }).format(amount);
+  return new Intl.NumberFormat('en-NG', { style: 'currency', currency: currency || 'NGN', maximumFractionDigits: 2 }).format(amount);
 };
 const date = (value) => value ? new Date(value).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
 const list = (payload) => Array.isArray(payload) ? payload : payload?.results || [];
@@ -40,6 +40,7 @@ function Stat({ label, value, detail, icon: Icon }) {
 export default function TenantPortalPage() {
   const [token, setToken] = useState('');
   const [companyId, setCompanyId] = useState('');
+  const [companies, setCompanies] = useState([]);
   const [home, setHome] = useState(null);
   const [rent, setRent] = useState([]);
   const [deposit, setDeposit] = useState(null);
@@ -78,12 +79,38 @@ export default function TenantPortalPage() {
   }, []);
 
   useEffect(() => {
-    const saved = window.sessionStorage.getItem('leznard:portalCompanyId') || '';
-    loadPortal(saved);
+    let active = true;
+    async function initialisePortal() {
+      setLoading(true);
+      setError('');
+      try {
+        const available = list(await apiRequest('/portal/companies/'));
+        if (!active) return;
+        setCompanies(available);
+        const saved = window.sessionStorage.getItem('leznard:portalCompanyId') || '';
+        const selected = available.find((item) => String(item.id) === saved) || available[0];
+        if (selected) {
+          await loadPortal(selected.id);
+        } else {
+          setHome(null);
+          setCompanyId('');
+          setLoading(false);
+        }
+      } catch (err) {
+        if (active) {
+          setHome(null);
+          setError(err.message || 'Unable to load your tenant portal. Please sign in first.');
+          setLoading(false);
+        }
+      }
+    }
+    initialisePortal();
+    return () => { active = false; };
   }, [loadPortal]);
 
   const outstanding = useMemo(() => rent.reduce((sum, row) => sum + Number(row.balance || 0), 0), [rent]);
   const activeTenancy = home?.tenancies?.find((item) => item.status === 'active') || home?.tenancies?.[0];
+  const formatMoney = (value) => money(value, home?.base_currency || 'NGN');
 
   const acceptInvite = async (event) => {
     event.preventDefault();
@@ -93,6 +120,8 @@ export default function TenantPortalPage() {
     try {
       const result = await apiRequest('/portal/accept/', { method: 'POST', body: { token: token.trim() } });
       setToken('');
+      const available = list(await apiRequest('/portal/companies/'));
+      setCompanies(available);
       await loadPortal(result.company);
       setNotice('Your invitation was accepted. Welcome to your tenant portal.');
     } catch (err) {
@@ -137,7 +166,10 @@ export default function TenantPortalPage() {
           <span className="text-lg font-bold tracking-tight">LEZNARD<span className="ml-1 text-violet-700">.</span></span>
           <span className="hidden rounded-full bg-violet-50 px-2.5 py-1 text-xs font-medium text-violet-700 sm:inline">Tenant Portal</span>
         </Link>
-        <Link href="/" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"><LogOut size={16} /> Main app</Link>
+        <div className="flex items-center gap-2">
+          {companies.length > 1 && <select aria-label="Select tenant company" value={companyId} onChange={(event) => loadPortal(event.target.value)} className="max-w-[220px] rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">{companies.map((company) => <option key={company.id} value={company.id}>{company.name}</option>)}</select>}
+          <Link href="/" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"><LogOut size={16} /> Main app</Link>
+        </div>
       </div>
     </header>
 
@@ -174,9 +206,9 @@ export default function TenantPortalPage() {
 
           {activeTab === 'overview' && <>
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <Stat label="Outstanding rent" value={money(outstanding)} detail="Across posted rent invoices" icon={Receipt} />
+              <Stat label="Outstanding rent" value={formatMoney(outstanding)} detail="Across posted rent invoices" icon={Receipt} />
               <Stat label="Tenancy status" value={activeTenancy?.status || 'No tenancy'} detail={activeTenancy ? `Since ${date(activeTenancy.start_date)}` : 'Contact your property manager'} icon={Home} />
-              <Stat label="Security deposit held" value={money(deposit?.held)} detail="Based on recorded deposit transactions" icon={ShieldCheck} />
+              <Stat label="Security deposit held" value={formatMoney(deposit?.held)} detail="Based on recorded deposit transactions" icon={ShieldCheck} />
               <Stat label="Maintenance requests" value={maintenance.length} detail="Requests submitted by you" icon={Wrench} />
             </div>
             <div className="mt-6 grid gap-5 lg:grid-cols-[1.2fr_.8fr]">
@@ -185,7 +217,7 @@ export default function TenantPortalPage() {
                 {activeTenancy ? <div className="grid gap-4 sm:grid-cols-2">
                   <div><p className="text-xs text-slate-500">Property</p><p className="mt-1 font-medium">{activeTenancy.property}</p></div>
                   <div><p className="text-xs text-slate-500">Unit</p><p className="mt-1 font-medium">{activeTenancy.unit}</p></div>
-                  <div><p className="text-xs text-slate-500">Rent amount</p><p className="mt-1 font-medium">{money(activeTenancy.rent_amount)}</p></div>
+                  <div><p className="text-xs text-slate-500">Rent amount</p><p className="mt-1 font-medium">{formatMoney(activeTenancy.rent_amount)}</p></div>
                   <div><p className="text-xs text-slate-500">Payment frequency</p><p className="mt-1 font-medium capitalize">{String(activeTenancy.rent_frequency || '').replaceAll('_', ' ') || '—'}</p></div>
                   <div><p className="text-xs text-slate-500">Start date</p><p className="mt-1 font-medium">{date(activeTenancy.start_date)}</p></div>
                   <div><p className="text-xs text-slate-500">End date</p><p className="mt-1 font-medium">{date(activeTenancy.end_date)}</p></div>
@@ -194,7 +226,7 @@ export default function TenantPortalPage() {
               <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <h2 className="font-semibold">Recent rent activity</h2>
                 <div className="mt-4 space-y-3">
-                  {rent.slice(0, 4).map((row) => <div key={row.invoice_number} className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3 last:border-0"><div className="min-w-0"><p className="truncate text-sm font-medium">{row.invoice_number}</p><p className="text-xs text-slate-500">Due {date(row.due_date)}</p></div><div className="text-right"><p className="text-sm font-semibold">{money(row.balance)}</p><Status value={row.status} /></div></div>)}
+                  {rent.slice(0, 4).map((row) => <div key={row.invoice_number} className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3 last:border-0"><div className="min-w-0"><p className="truncate text-sm font-medium">{row.invoice_number}</p><p className="text-xs text-slate-500">Due {date(row.due_date)}</p></div><div className="text-right"><p className="text-sm font-semibold">{formatMoney(row.balance)}</p><Status value={row.status} /></div></div>)}
                   {!rent.length && <p className="text-sm text-slate-500">No posted rent invoices yet.</p>}
                 </div>
               </section>
@@ -203,16 +235,16 @@ export default function TenantPortalPage() {
 
           {activeTab === 'rent' && <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="border-b border-slate-100 p-5"><h2 className="font-semibold">Rent & payment history</h2><p className="mt-1 text-sm text-slate-500">Posted rent invoices and payment allocations recorded by your property manager.</p></div>
-            <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr>{['Invoice','Property / unit','Period','Due date','Amount','Paid','Balance','Status'].map((h) => <th key={h} className="px-4 py-3 font-semibold">{h}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{rent.map((row) => <tr key={row.invoice_number}><td className="px-4 py-3 font-medium">{row.invoice_number}</td><td className="px-4 py-3">{row.property}<span className="block text-xs text-slate-500">{row.unit}</span></td><td className="px-4 py-3 whitespace-nowrap">{date(row.period_start)} – {date(row.period_end)}</td><td className="px-4 py-3 whitespace-nowrap">{date(row.due_date)}</td><td className="px-4 py-3">{money(row.amount)}</td><td className="px-4 py-3">{money(row.paid)}</td><td className="px-4 py-3 font-semibold">{money(row.balance)}</td><td className="px-4 py-3"><Status value={row.status} /></td></tr>)}</tbody></table></div>
+            <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr>{['Invoice','Property / unit','Period','Due date','Amount','Paid','Balance','Status'].map((h) => <th key={h} className="px-4 py-3 font-semibold">{h}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{rent.map((row) => <tr key={row.invoice_number}><td className="px-4 py-3 font-medium">{row.invoice_number}</td><td className="px-4 py-3">{row.property}<span className="block text-xs text-slate-500">{row.unit}</span></td><td className="px-4 py-3 whitespace-nowrap">{date(row.period_start)} – {date(row.period_end)}</td><td className="px-4 py-3 whitespace-nowrap">{date(row.due_date)}</td><td className="px-4 py-3">{formatMoney(row.amount)}</td><td className="px-4 py-3">{formatMoney(row.paid)}</td><td className="px-4 py-3 font-semibold">{formatMoney(row.balance)}</td><td className="px-4 py-3"><Status value={row.status} /></td></tr>)}</tbody></table></div>
             {!rent.length && <p className="p-8 text-center text-sm text-slate-500">No posted rent invoices found.</p>}
           </section>}
 
           {activeTab === 'deposit' && <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <h2 className="font-semibold">Security deposit</h2><p className="mt-1 text-sm text-slate-500">Your deposit position from recorded receipts, deductions and refunds.</p>
             <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-              {['agreed','received','deducted','refunded','held'].map((key) => <div key={key} className="rounded-xl bg-slate-50 p-4"><p className="text-xs capitalize text-slate-500">{key}</p><p className="mt-2 text-lg font-semibold">{money(deposit?.[key])}</p></div>)}
+              {['agreed','received','deducted','refunded','held'].map((key) => <div key={key} className="rounded-xl bg-slate-50 p-4"><p className="text-xs capitalize text-slate-500">{key}</p><p className="mt-2 text-lg font-semibold">{formatMoney(deposit?.[key])}</p></div>)}
             </div>
-            <div className="mt-6 overflow-x-auto"><table className="w-full min-w-[560px] text-left text-sm"><thead className="text-xs uppercase text-slate-500"><tr><th className="py-2">Date</th><th>Type</th><th>Amount</th><th>Reference</th><th>Notes</th></tr></thead><tbody className="divide-y divide-slate-100">{(deposit?.transactions || []).map((item) => <tr key={item.id}><td className="py-3">{date(item.transaction_date)}</td><td className="capitalize">{String(item.kind || '').replaceAll('_',' ')}</td><td>{money(item.amount)}</td><td>{'—'}</td><td>{item.reason || '—'}</td></tr>)}</tbody></table></div>
+            <div className="mt-6 overflow-x-auto"><table className="w-full min-w-[560px] text-left text-sm"><thead className="text-xs uppercase text-slate-500"><tr><th className="py-2">Date</th><th>Type</th><th>Amount</th><th>Reference</th><th>Notes</th></tr></thead><tbody className="divide-y divide-slate-100">{(deposit?.transactions || []).map((item) => <tr key={item.id}><td className="py-3">{date(item.transaction_date)}</td><td className="capitalize">{String(item.kind || '').replaceAll('_',' ')}</td><td>{formatMoney(item.amount)}</td><td>{'—'}</td><td>{item.reason || '—'}</td></tr>)}</tbody></table></div>
             {!(deposit?.transactions || []).length && <p className="py-6 text-sm text-slate-500">No deposit transactions recorded.</p>}
           </section>}
 

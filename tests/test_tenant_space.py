@@ -141,6 +141,8 @@ def test_tenant_sees_only_their_own_rent_deposit_and_can_report_a_repair():
     c, org, unit, tenant, tenancy, charge, t, token = portal_setup()
     home = t.get("/api/v1/portal/").json()
     assert home["tenant"] == "Ada Tenant" and home["tenancies"][0]["unit"] == "A1"
+    assert home["tenancies"][0]["unit_id"] == unit["id"]
+    assert home["base_currency"] == "NGN"
     rent = t.get("/api/v1/portal/rent/").json()
     assert len(rent) == 1 and rent[0]["balance"] == "120000.00" and rent[0]["status"] in ("overdue", "due")
     call(c, "post", f"/api/v1/rent-charges/{charge['id']}/pay/", org, {"account": str(_bank(org)), "amount": "20000"})
@@ -157,6 +159,40 @@ def test_tenant_sees_only_their_own_rent_deposit_and_can_report_a_repair():
     assert t.post("/api/v1/portal/maintenance/", {"unit": unit["id"], "title": " "}, content_type="application/json").status_code == 400
     other = call(c, "post", f"/api/v1/properties/{unit['property']}/units/", org, {"label": "Z9", "unit_type": "flat"}).json()
     assert t.post("/api/v1/portal/maintenance/", {"unit": other["id"], "title": "x"}, content_type="application/json").status_code == 400
+
+
+def test_portal_company_list_is_user_scoped_and_supports_multiple_companies():
+    landlord, org, unit, tenant, tenancy, charge, renter, _ = portal_setup()
+
+    first = renter.get("/api/v1/portal/companies/")
+    assert first.status_code == 200
+    assert first.json() == [{"id": org, "name": "Acme Homes"}]
+
+    second_landlord, second_org = register("second-landlord@example.com", "Second Landlord")
+    second_unit, second_tenant, second_tenancy, second_charge = setup_rent(second_landlord, second_org)
+    invitation = call(
+        second_landlord, "post",
+        f"/api/v1/contacts/{second_tenant['id']}/portal-invite/", second_org, {}
+    )
+    assert invitation.status_code == 201, invitation.content
+    accepted = renter.post(
+        "/api/v1/portal/accept/",
+        {"token": invitation.json()["token"]},
+        content_type="application/json",
+    )
+    assert accepted.status_code == 201, accepted.content
+
+    companies = renter.get("/api/v1/portal/companies/")
+    assert companies.status_code == 200
+    assert {item["id"] for item in companies.json()} == {org, second_org}
+    selected = renter.get(f"/api/v1/portal/?company={second_org}")
+    assert selected.status_code == 200
+    assert selected.json()["company"] == "Second Landlord"
+    assert selected.json()["tenancies"][0]["unit_id"] == second_unit["id"]
+
+    stranger, _ = register("no-portal@example.com", "No Portal Access")
+    assert stranger.get("/api/v1/portal/companies/").status_code == 200
+    assert stranger.get("/api/v1/portal/companies/").json() == []
 
 
 def test_portal_is_private_to_the_tenant_and_invites_are_single_use():
