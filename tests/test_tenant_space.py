@@ -165,7 +165,7 @@ def test_portal_company_list_is_user_scoped_and_supports_multiple_companies():
 
     first = renter.get("/api/v1/portal/companies/")
     assert first.status_code == 200
-    assert first.json() == [{"id": org, "name": "Test Organization"}]
+    assert first.json() == [{"id": org, "name": "Acme Homes"}]
 
     second_landlord, second_org = register("second-landlord@example.com", "Second Landlord")
     second_unit, second_tenant, second_tenancy, second_charge = setup_rent(second_landlord, second_org)
