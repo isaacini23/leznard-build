@@ -42,8 +42,8 @@ const MODULE_ENDPOINTS = {
     { title: 'Stock balances', path: '/inventory/stock-balances/', permission: 'inventory.stock.view' },
   ],
   inventory_trade: [
-    { title: 'Inventory items', path: '/inventory/items/' },
-    { title: 'Stock balances', path: '/inventory/stock-balances/' },
+    { title: 'Inventory items', path: '/inventory/items/', permission: 'inventory.item.view' },
+    { title: 'Stock balances', path: '/inventory/stock-balances/', permission: 'inventory.stock.view' },
     { title: 'Stock movements', path: '/inventory/stock-movements/', permission: 'inventory.stock.view' },
   ],
   settings: [
