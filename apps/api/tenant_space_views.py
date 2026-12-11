@@ -4,19 +4,23 @@ from datetime import date
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
 from rest_framework import serializers, status
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from django.db.models import Q, Sum
 
 from apps.access.drf import require
 from apps.contacts.models import Contact
 from apps.core.tenancy import organization_context
 from apps.properties import services, tenant_space
+from apps.payments.models import Payment, PaymentAllocation
+from apps.sales.models import SalesInvoice
 from apps.properties.models import (
     MaintenanceRequest,
     OwnerPayout,
     Property,
+    RentSchedule,
     Tenancy,
     TenantPortalAccess,
 )
@@ -161,7 +165,7 @@ class _PortalView(APIView):
         if wanted:
             accesses = [a for a in accesses if str(a.organization_id) == wanted]
         if not accesses:
-            raise serializers.ValidationError({"portal": "You do not have tenant portal access."})
+            raise PermissionDenied("You do not have tenant portal access.")
         if len(accesses) > 1:
             raise serializers.ValidationError({"company": "Choose a company with ?company=<id>."})
         self.access = accesses[0]
@@ -245,3 +249,200 @@ class PortalMaintenanceView(_PortalView):
             except DjangoValidationError as exc:
                 return _error(exc)
             return Response(PortalMaintenanceSerializer(obj).data, status=status.HTTP_201_CREATED)
+
+
+
+# ---- renter self-service read APIs ------------------------------------------------------
+
+
+def _portal_tenancies(contact_id):
+    return Tenancy.objects.filter(tenant_id=contact_id).select_related(
+        "unit__property", "unit__building"
+    ).order_by("-start_date", "-created_at")
+
+
+def _portal_tenancy_payload(tenancy):
+    unit = tenancy.unit
+    prop = unit.property
+    building = unit.building
+    return {
+        "id": str(tenancy.pk),
+        "status": tenancy.status,
+        "start_date": tenancy.start_date.isoformat(),
+        "end_date": tenancy.end_date.isoformat() if tenancy.end_date else None,
+        "rent_amount": str(tenancy.rent_amount),
+        "rent_frequency": tenancy.rent_frequency,
+        "deposit_amount": str(tenancy.deposit_amount),
+        "property": {
+            "id": str(prop.pk),
+            "name": prop.name,
+            "address_line": prop.address_line,
+            "city": prop.city,
+            "state": prop.state,
+            "country": prop.country,
+        },
+        "unit": {
+            "id": str(unit.pk),
+            "label": unit.label,
+            "unit_type": unit.unit_type,
+            "floor": unit.floor,
+            "bedrooms": unit.bedrooms,
+            "bathrooms": unit.bathrooms,
+            "building": (
+                {"id": str(building.pk), "name": building.name}
+                if building else None
+            ),
+        },
+    }
+
+
+class PortalTenancyListView(_PortalView):
+    """GET /portal/tenancies/: all tenancies belonging to this portal contact."""
+
+    def get(self, request):
+        with organization_context(self.access.organization_id):
+            rows = [_portal_tenancy_payload(t) for t in _portal_tenancies(self.access.contact_id)]
+            return Response(rows)
+
+
+class PortalTenancyDetailView(_PortalView):
+    """GET /portal/tenancies/{id}/: only a tenancy owned by the authenticated portal contact."""
+
+    def get(self, request, tenancy_id):
+        with organization_context(self.access.organization_id):
+            tenancy = _portal_tenancies(self.access.contact_id).filter(pk=tenancy_id).first()
+            if tenancy is None:
+                return Response(status=status.HTTP_404_NOT_FOUND)
+            return Response(_portal_tenancy_payload(tenancy))
+
+
+class PortalRentScheduleListView(_PortalView):
+    """Read-only rent schedule summary for this renter's own tenancies."""
+
+    def get(self, request):
+        with organization_context(self.access.organization_id):
+            schedules = RentSchedule.objects.filter(
+                tenancy__tenant_id=self.access.contact_id
+            ).select_related("tenancy").order_by("next_invoice_date")
+            return Response([{
+                "id": str(schedule.pk),
+                "tenancy_id": str(schedule.tenancy_id),
+                "tenancy_status": schedule.tenancy.status,
+                "next_invoice_date": schedule.next_invoice_date.isoformat(),
+                "billing_day": schedule.billing_day,
+                "due_days": schedule.due_days,
+                "is_active": schedule.is_active,
+                "rent_amount": str(schedule.tenancy.rent_amount),
+                "rent_frequency": schedule.tenancy.rent_frequency,
+            } for schedule in schedules])
+
+
+def _portal_invoices(contact_id):
+    """Only posted rent invoices (including linked late-fee invoices) for this tenant."""
+    return SalesInvoice.objects.filter(
+        customer_id=contact_id,
+        status=SalesInvoice.Status.POSTED,
+    ).filter(
+        Q(tenancy__tenant_id=contact_id)
+        | Q(late_fee_charge__tenancy__tenant_id=contact_id)
+    ).distinct().order_by("-document_date", "-created_at")
+
+
+def _portal_invoice_payload(invoice):
+    paid = PaymentAllocation.objects.filter(
+        sales_invoice=invoice,
+        payment__status=Payment.Status.POSTED,
+        payment__payment_type=Payment.Type.CUSTOMER_RECEIPT,
+    ).aggregate(total=Sum("amount"))["total"] or 0
+    total = invoice.total
+    due = max(total - paid, 0)
+    return {
+        "id": str(invoice.pk),
+        "number": invoice.number,
+        "document_date": invoice.document_date.isoformat(),
+        "due_date": invoice.due_date.isoformat(),
+        "status": invoice.status,
+        "currency": invoice.currency,
+        "subtotal": format(invoice.subtotal, ".4f"),
+        "tax_total": format(invoice.tax_total, ".4f"),
+        "total": format(total, ".4f"),
+        "amount_paid": format(paid, ".4f"),
+        "amount_due": format(due, ".4f"),
+        "lines": [{
+            "description": line.description,
+            "quantity": str(line.quantity),
+            "unit_price": str(line.unit_price),
+            "discount_amount": str(line.discount_amount),
+            "tax_amount": str(line.tax_amount),
+            "line_total": str(line.net_amount + line.tax_amount),
+        } for line in invoice.lines.all()],
+    }
+
+
+class PortalInvoiceListView(_PortalView):
+    """GET /portal/invoices/: posted rent invoices issued to this renter only."""
+
+    def get(self, request):
+        with organization_context(self.access.organization_id):
+            invoices = _portal_invoices(self.access.contact_id).prefetch_related("lines")
+            return Response([_portal_invoice_payload(invoice) for invoice in invoices])
+
+
+class PortalInvoiceDetailView(_PortalView):
+    """GET /portal/invoices/{id}/: renter-owned rent invoice, otherwise 404."""
+
+    def get(self, request, invoice_id):
+        with organization_context(self.access.organization_id):
+            invoice = _portal_invoices(self.access.contact_id).filter(pk=invoice_id).prefetch_related(
+                "lines"
+            ).first()
+            if invoice is None:
+                return Response(status=status.HTTP_404_NOT_FOUND)
+            return Response(_portal_invoice_payload(invoice))
+
+
+def _portal_receipt_payload(payment, contact_id):
+    allocations = PaymentAllocation.objects.filter(
+        payment=payment,
+        sales_invoice__in=_portal_invoices(contact_id),
+    ).select_related("sales_invoice")
+    return {
+        "id": str(payment.pk),
+        "receipt_number": payment.reference or str(payment.pk),
+        "payment_date": payment.payment_date.isoformat(),
+        "amount": str(payment.amount),
+        "currency": payment.currency,
+        "method": payment.method,
+        "reference": payment.reference,
+        "status": payment.status,
+        "rent_allocations": [{
+            "invoice_id": str(allocation.sales_invoice_id),
+            "invoice_number": allocation.sales_invoice.number,
+            "amount": str(allocation.amount),
+        } for allocation in allocations],
+        "amount_allocated_to_rent": format(sum(
+            (allocation.amount for allocation in allocations), start=0
+        ), ".4f"),
+    }
+
+
+class PortalPaymentListView(_PortalView):
+    """Read-only history of posted receipts allocated to the renter's own rent invoices.
+
+    The existing Payment record is the receipt record. Leznard does not currently
+    generate a separate downloadable receipt document.
+    """
+
+    def get(self, request):
+        with organization_context(self.access.organization_id):
+            invoices = _portal_invoices(self.access.contact_id)
+            payments = Payment.objects.filter(
+                contact_id=self.access.contact_id,
+                payment_type=Payment.Type.CUSTOMER_RECEIPT,
+                status=Payment.Status.POSTED,
+                allocations__sales_invoice__in=invoices,
+            ).distinct().order_by("-payment_date", "-created_at")
+            return Response([
+                _portal_receipt_payload(payment, self.access.contact_id)
+                for payment in payments
+            ])
