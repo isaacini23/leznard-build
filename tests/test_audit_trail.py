@@ -55,6 +55,14 @@ def test_audit_events_are_immutable(org_a, user_a):
             event.save()
         with pytest.raises(ValidationError):
             event.delete()
+        with pytest.raises(ValidationError):
+            AuditEvent.objects.filter(pk=event.pk).update(description="bulk tamper")
+        with pytest.raises(ValidationError):
+            AuditEvent.objects.filter(pk=event.pk).delete()
+        with pytest.raises(ValidationError):
+            AuditEvent.unscoped.filter(pk=event.pk).update(description="unscoped bulk tamper")
+        with pytest.raises(ValidationError):
+            AuditEvent.unscoped.filter(pk=event.pk).delete()
 
 
 def test_audit_endpoint_is_tenant_scoped(client, org_a, org_b, user_a):
