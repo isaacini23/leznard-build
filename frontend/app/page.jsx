@@ -1,6 +1,7 @@
 'use client';
 
 import { apiRequest } from '../lib/api';
+import WorkspaceModuleView from '../components/workspace-module-view';
 import Link from 'next/link';
 import React, { useState, useMemo, useEffect } from 'react';
 import {
@@ -1151,49 +1152,93 @@ export default function App() {
   async function openOrganizationWorkspace(org) {
     setSelectedOrganization(org);
     setActiveWorkspaceId(org.id);
+    setActiveNav('dashboard');
     setWorkspaceLoading(true);
     setWorkspaceSummary(null);
     setAuthScreenMode('connected');
     setLoginError('');
     window.sessionStorage.setItem('leznard:selectedOrganizationId', String(org.id));
+
+    const metricDefinitions = {
+      real_estate: [
+        { key: 'properties', label: 'Properties', path: '/properties/' },
+        { key: 'units', label: 'Units', path: '/units/' },
+        { key: 'tenancies', label: 'Tenancies', path: '/tenancies/' },
+        { key: 'invoices', label: 'Sales invoices', path: '/sales-invoices/' },
+        { key: 'bills', label: 'Purchase bills', path: '/purchase-bills/' },
+        { key: 'bankAccounts', label: 'Bank accounts', path: '/bank-accounts/' }
+      ],
+      construction: [
+        { key: 'projects', label: 'Projects', path: '/projects/' },
+        { key: 'invoices', label: 'Sales invoices', path: '/sales-invoices/' },
+        { key: 'bills', label: 'Purchase bills', path: '/purchase-bills/' },
+        { key: 'bankAccounts', label: 'Bank accounts', path: '/bank-accounts/' }
+      ],
+      general_business: [
+        { key: 'contacts', label: 'Contacts', path: '/contacts/' },
+        { key: 'inventoryItems', label: 'Inventory items', path: '/inventory/items/' },
+        { key: 'stockBalances', label: 'Stock balances', path: '/inventory/stock-balances/' },
+        { key: 'invoices', label: 'Sales invoices', path: '/sales-invoices/' },
+        { key: 'bills', label: 'Purchase bills', path: '/purchase-bills/' },
+        { key: 'bankAccounts', label: 'Bank accounts', path: '/bank-accounts/' }
+      ],
+      logistics: [
+        { key: 'contacts', label: 'Contacts', path: '/contacts/' },
+        { key: 'inventoryItems', label: 'Inventory items', path: '/inventory/items/' },
+        { key: 'stockBalances', label: 'Stock balances', path: '/inventory/stock-balances/' },
+        { key: 'invoices', label: 'Sales invoices', path: '/sales-invoices/' },
+        { key: 'bills', label: 'Purchase bills', path: '/purchase-bills/' },
+        { key: 'bankAccounts', label: 'Bank accounts', path: '/bank-accounts/' }
+      ],
+      accounting_firm: [
+        { key: 'clientInvitations', label: 'Client invitations', path: '/accountant-invitations/list/' }
+      ],
+      other: [
+        { key: 'invoices', label: 'Sales invoices', path: '/sales-invoices/' },
+        { key: 'bills', label: 'Purchase bills', path: '/purchase-bills/' },
+        { key: 'bankAccounts', label: 'Bank accounts', path: '/bank-accounts/' }
+      ]
+    };
+
     try {
-      const responses = await Promise.allSettled([
-        apiRequest('/me/', { organizationId: org.id }),
-        apiRequest('/organizations/current/', { organizationId: org.id }),
-        apiRequest('/properties/', { organizationId: org.id }),
-        apiRequest('/units/', { organizationId: org.id }),
-        apiRequest('/tenancies/', { organizationId: org.id }),
-        apiRequest('/sales-invoices/', { organizationId: org.id }),
-        apiRequest('/purchase-bills/', { organizationId: org.id }),
-        apiRequest('/bank-accounts/', { organizationId: org.id })
+      const me = await apiRequest('/me/', { organizationId: org.id });
+      const permissions = me.permissions || [];
+      const canManageOrganization = permissions.includes('*') || permissions.includes('access.role.manage');
+      const specs = metricDefinitions[org.business_type] || metricDefinitions.other;
+      const requests = await Promise.allSettled([
+        canManageOrganization
+          ? apiRequest('/organizations/current/', { organizationId: org.id })
+          : Promise.resolve(null),
+        ...specs.map((item) => apiRequest(item.path, { organizationId: org.id }))
       ]);
-      const [meResult, profileResult, propertiesResult, unitsResult, tenanciesResult, invoicesResult, billsResult, bankAccountsResult] = responses;
-      if (meResult.status === 'rejected') throw meResult.reason;
-      const count = (result) => {
-        if (result.status !== 'fulfilled') return null;
-        const value = result.value;
+      const profileResult = requests[0];
+      const count = (value) => {
         if (Number.isInteger(value?.count)) return value.count;
+        if (Number.isInteger(value?.total)) return value.total;
         if (Array.isArray(value)) return value.length;
         if (Array.isArray(value?.results)) return value.results.length;
-        return null;
+        for (const key of ['items', 'entries', 'accounts', 'records', 'data']) {
+          if (Array.isArray(value?.[key])) return value[key].length;
+        }
+        return value && typeof value === 'object' ? 1 : 0;
       };
-      const apiErrors = responses.slice(1).flatMap((result, index) =>
-        result.status === 'rejected'
-          ? [{ endpoint: ['/organizations/current/', '/properties/', '/units/', '/tenancies/', '/sales-invoices/', '/purchase-bills/', '/bank-accounts/'][index], message: result.reason?.message || 'Request failed' }]
-          : []
-      );
+      const apiErrors = [];
+      const metrics = specs.map((spec, index) => {
+        const result = requests[index + 1];
+        if (result.status === 'rejected') {
+          apiErrors.push({ endpoint: spec.path, message: result.reason?.message || 'Request failed' });
+          return { key: spec.key, label: spec.label, value: null };
+        }
+        return { key: spec.key, label: spec.label, value: count(result.value) };
+      });
+      if (profileResult.status === 'rejected') {
+        apiErrors.push({ endpoint: '/organizations/current/', message: profileResult.reason?.message || 'Request failed' });
+      }
       setWorkspaceSummary({
-        me: meResult.value,
+        me,
         profile: profileResult.status === 'fulfilled' ? profileResult.value : null,
         apiErrors,
-        counts: {
-          properties: count(propertiesResult),
-          units: count(unitsResult),
-          tenancies: count(tenanciesResult),
-          invoices: count(invoicesResult),
-          bills: count(billsResult),
-          bankAccounts: count(bankAccountsResult)
-        }
+        metrics
       });
     } catch (error) {
       setWorkspaceSummary({ error: error.message || 'Unable to load this organization.' });
@@ -1201,7 +1246,6 @@ export default function App() {
       setWorkspaceLoading(false);
     }
   }
-
   // Restore the authenticated session and the last selected organization.
   useEffect(() => {
     let active = true;
@@ -1455,14 +1499,7 @@ export default function App() {
   }
 
   if (authScreenMode === 'connected') {
-    const metrics = [
-      ['Properties', workspaceSummary?.counts?.properties],
-      ['Units', workspaceSummary?.counts?.units],
-      ['Tenancies', workspaceSummary?.counts?.tenancies],
-      ['Sales invoices', workspaceSummary?.counts?.invoices],
-      ['Purchase bills', workspaceSummary?.counts?.bills],
-      ['Bank accounts', workspaceSummary?.counts?.bankAccounts]
-    ];
+    const metrics = workspaceSummary?.metrics || [];
     const businessType = workspaceSummary?.profile?.business_type || selectedOrganization?.business_type || 'general_business';
     const labels = { real_estate: 'Real Estate & Property Management', construction: 'Construction & Civil Engineering', general_business: 'General Business & Trading', logistics: 'Logistics & Transportation', accounting_firm: 'Accounting Firm', other: 'Other Business' };
     const modules = {
@@ -1473,7 +1510,27 @@ export default function App() {
       accounting_firm: ['dashboard','invoices_bills','banking','accounting','settings'],
       other: ['dashboard','invoices_bills','banking','accounting','settings']
     };
-    const groups = (modules[businessType] || modules.other).reduce((acc,key) => {
+    const permissions = workspaceSummary?.me?.permissions || [];
+    const modulePermissions = {
+      properties: ['properties.property.view'],
+      tenancies: ['properties.lease.view'],
+      rent_mgmt: ['properties.lease.view'],
+      maintenance: ['properties.maintenance.view'],
+      invoices_bills: ['sales.invoice.view', 'purchases.bill.view'],
+      banking: ['banking.account.view', 'banking.reconciliation.view'],
+      accounting: ['accounting.account.view', 'accounting.journal.view', 'accounting.ledger.view'],
+      projects: ['construction.project.view'],
+      boq_wbs: ['construction.project.view'],
+      materials_stores: ['inventory.item.view', 'inventory.stock.view'],
+      subcontractors: ['construction.project.view'],
+      inventory_trade: ['inventory.item.view', 'inventory.stock.view'],
+      settings: ['access.role.manage']
+    };
+    const visibleModules = (modules[businessType] || modules.other).filter((key) => {
+      const required = modulePermissions[key];
+      return !required || permissions.includes('*') || required.some((permission) => permissions.includes(permission));
+    });
+    const groups = visibleModules.reduce((acc,key) => {
       const item = MODULE_DEFINITIONS[key];
       if (item) (acc[item.section] ||= []).push(item);
       return acc;
@@ -1519,9 +1576,9 @@ export default function App() {
             {workspaceLoading ? <div className="bg-white border border-slate-200 rounded-xl p-8 text-sm text-slate-500">Loading organization data…</div> : workspaceSummary?.error ? <div role="alert" className="bg-rose-50 border border-rose-200 rounded-xl p-5 text-sm text-rose-800">{workspaceSummary.error}</div> : activeNav === 'dashboard' ? <>
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4"><div><div className="flex flex-wrap items-center gap-2.5"><h1 className="text-xl sm:text-2xl font-semibold">{orgName}</h1><span className="px-2.5 py-0.5 rounded-full text-xs font-medium border bg-purple-100 text-purple-800 border-purple-200">{labels[businessType] || labels.other}</span></div><p className="text-xs sm:text-sm text-slate-500 mt-1">{profile.legal_name || orgName} • Isolated organization workspace</p></div><span className="text-xs text-slate-500">Live data from your selected organization</span></div>
               {workspaceSummary?.apiErrors?.length>0 && <div role="status" className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-900"><p className="font-semibold">Some organization data could not be loaded.</p><ul className="list-disc pl-5 mt-2 space-y-1">{workspaceSummary.apiErrors.map(item=><li key={item.endpoint}>{item.endpoint}: {item.message}</li>)}</ul></div>}
-              <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">{metrics.map(([label,value])=><div key={label} className="bg-white border border-slate-200/90 rounded-xl p-5 shadow-xs"><p className="text-xs font-medium text-slate-500">{label}</p><p className="text-2xl font-semibold text-slate-900 mt-2 tabular-nums">{countText(value)}</p><p className="text-xs text-slate-400 mt-1">Records in this organization</p></div>)}</section>
+              <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">{metrics.map(({key,label,value})=><div key={key} className="bg-white border border-slate-200/90 rounded-xl p-5 shadow-xs"><p className="text-xs font-medium text-slate-500">{label}</p><p className="text-2xl font-semibold text-slate-900 mt-2 tabular-nums">{countText(value)}</p><p className="text-xs text-slate-400 mt-1">Records in this organization</p></div>)}</section>
               <section className="grid grid-cols-1 lg:grid-cols-3 gap-6"><div className="lg:col-span-2 bg-white rounded-xl border border-slate-200/90 p-5 shadow-xs"><h2 className="text-sm font-semibold">Organization details</h2><dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4 text-sm"><div><dt className="text-xs text-slate-500">Legal name</dt><dd className="font-medium mt-1">{profile.legal_name||'—'}</dd></div><div><dt className="text-xs text-slate-500">Country</dt><dd className="font-medium mt-1">{profile.country||'—'}</dd></div><div><dt className="text-xs text-slate-500">Base currency</dt><dd className="font-medium mt-1">{profile.base_currency||'—'}</dd></div><div><dt className="text-xs text-slate-500">Fiscal year starts</dt><dd className="font-medium mt-1">{profile.fiscal_year_start_month?`Month ${profile.fiscal_year_start_month}`:'—'}</dd></div></dl></div><div className="bg-white rounded-xl border border-slate-200/90 p-5 shadow-xs"><h2 className="text-sm font-semibold">Access & security</h2><p className="text-xs text-slate-500 mt-2">Your workspace is isolated by the selected organization context.</p><p className="text-xs text-slate-500 mt-4">Permissions returned by the API</p><div className="flex flex-wrap gap-1.5 mt-2">{(workspaceSummary?.me?.permissions||[]).length?workspaceSummary.me.permissions.map(permission=><span key={permission} className="text-[11px] rounded-md bg-purple-50 text-purple-800 border border-purple-100 px-2 py-1">{permission}</span>):<span className="text-xs text-slate-400">No permission details returned</span>}</div></div></section>
-            </> : <section className="bg-white rounded-xl border border-slate-200/90 p-6 sm:p-8 shadow-xs"><div className="flex items-start gap-3"><div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-700 flex items-center justify-center shrink-0"><Lock className="w-5 h-5" /></div><div><h1 className="text-lg font-semibold">{activeModule?.label || 'Workspace module'}</h1><p className="text-sm text-slate-500 mt-1">This module is included in your organization’s navigation.</p></div></div><div className="mt-6 border border-dashed border-slate-300 rounded-xl p-6 bg-slate-50"><p className="text-sm font-medium text-slate-800">Live API integration pending</p><p className="text-xs text-slate-500 mt-1">This screen will show records from your selected organization when its backend endpoint is connected. No sample records or local-only changes are shown here.</p></div></section>}
+            </> : <WorkspaceModuleView organizationId={selectedOrganization?.id} moduleId={activeNav} title={activeModule?.label} />}
           </main>
         </div>
       </div>
