@@ -25,10 +25,14 @@ The Next.js rewrite proxies `/api/v1/*` to `LEZNARD_BACKEND_URL`, keeping the br
 - `/register` creates a user and first company workspace through `POST /api/v1/register/`, then redirects into the authenticated workspace selector.
 - The workspace selector displays only organizations returned by the authenticated API.
 - Selecting an organization sends its ID as `X-Organization-ID` on subsequent requests.
-- The connected workspace requests `/me/`, `/organizations/current/`, `/properties/`, `/units/`, `/tenancies/`, `/sales-invoices/`, `/purchase-bills/` and `/bank-accounts/`.
+- The connected dashboard loads metrics according to the selected organization's registered business type instead of requesting property records for every company.
+- Organization profile details are requested only when the active membership includes `access.role.manage`; the API remains authoritative for all other permissions.
+- Operational modules now load read-only records from their Django endpoints, including properties, tenancies, rent receivables, maintenance, sales invoices, purchase bills, banking, accounts, journals, projects, BOQs, subcontractors, inventory and organization settings.
+- Paginated API responses expose Previous/Next controls. Each request keeps the selected `X-Organization-ID` context.
+- Modules are hidden when the selected membership does not include any of their required view permissions. Backend permission checks remain authoritative.
 - `POST /api/v1/logout/` ends the session.
 - API calls include browser credentials and forward the Django CSRF cookie when available.
 
 ## Scope note
 
-The full supplied dashboard remains in the codebase as the UI implementation reference. This first integration batch deliberately does not display its hardcoded sample company records as if they were live customer data. The connected workspace shows live API-derived counts and organization details only. Operational screens will be switched over module by module as their serializer contracts are verified.
+The existing Leznard visual direction is preserved. Connected operational screens display only records returned by the selected organization's API; empty collections remain empty and permission failures are shown rather than replaced with sample data. These module views are read-only in this integration batch. Create, edit, posting, approval and deletion workflows will be connected separately after their request and permission contracts are implemented and tested.
