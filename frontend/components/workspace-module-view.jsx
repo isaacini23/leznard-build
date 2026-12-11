@@ -6,51 +6,51 @@ import { apiRequest } from '../lib/api';
 
 const MODULE_ENDPOINTS = {
   properties: [
-    { title: 'Properties', path: '/properties/' },
-    { title: 'Units', path: '/units/' },
+    { title: 'Properties', path: '/properties/', permission: 'properties.property.view' },
+    { title: 'Units', path: '/units/', permission: 'properties.property.view' },
   ],
   tenancies: [
-    { title: 'Tenancies', path: '/tenancies/' },
+    { title: 'Tenancies', path: '/tenancies/', permission: 'properties.lease.view' },
   ],
   rent_mgmt: [
-    { title: 'Rent receivables', path: '/reports/rent-owed/' },
-    { title: 'Rent reminders', path: '/reports/rent-reminders/' },
+    { title: 'Rent receivables', path: '/reports/rent-owed/', permission: 'properties.lease.view' },
+    { title: 'Rent reminders', path: '/reports/rent-reminders/', permission: 'properties.lease.view' },
   ],
   maintenance: [
-    { title: 'Maintenance requests', path: '/maintenance/' },
+    { title: 'Maintenance requests', path: '/maintenance/', permission: 'properties.maintenance.view' },
   ],
   invoices_bills: [
-    { title: 'Sales invoices', path: '/sales-invoices/' },
-    { title: 'Purchase bills', path: '/purchase-bills/' },
+    { title: 'Sales invoices', path: '/sales-invoices/', permission: 'sales.invoice.view' },
+    { title: 'Purchase bills', path: '/purchase-bills/', permission: 'purchases.bill.view' },
   ],
   banking: [
-    { title: 'Bank accounts', path: '/bank-accounts/' },
-    { title: 'Bank transactions', path: '/bank-transactions/' },
-    { title: 'Bank reconciliations', path: '/bank-reconciliations/' },
+    { title: 'Bank accounts', path: '/bank-accounts/', permission: 'banking.account.view' },
+    { title: 'Bank transactions', path: '/bank-transactions/', permission: 'banking.reconciliation.view' },
+    { title: 'Bank reconciliations', path: '/bank-reconciliations/', permission: 'banking.reconciliation.view' },
   ],
   accounting: [
-    { title: 'Chart of accounts', path: '/accounts/' },
-    { title: 'Journal entries', path: '/journals/' },
-    { title: 'Account balances', path: '/reports/account-balances/' },
+    { title: 'Chart of accounts', path: '/accounts/', permission: 'accounting.account.view' },
+    { title: 'Journal entries', path: '/journals/', permission: 'accounting.journal.view' },
+    { title: 'Account balances', path: '/reports/account-balances/', permission: 'accounting.ledger.view' },
   ],
   projects: [
-    { title: 'Construction projects', path: '/projects/' },
+    { title: 'Construction projects', path: '/projects/', permission: 'construction.project.view' },
   ],
   materials_stores: [
-    { title: 'Inventory items', path: '/inventory/items/' },
-    { title: 'Stores', path: '/inventory/stores/' },
-    { title: 'Stock balances', path: '/inventory/stock-balances/' },
+    { title: 'Inventory items', path: '/inventory/items/', permission: 'inventory.item.view' },
+    { title: 'Stores', path: '/inventory/stores/', permission: 'inventory.store.view' },
+    { title: 'Stock balances', path: '/inventory/stock-balances/', permission: 'inventory.stock.view' },
   ],
   inventory_trade: [
     { title: 'Inventory items', path: '/inventory/items/' },
     { title: 'Stock balances', path: '/inventory/stock-balances/' },
-    { title: 'Stock movements', path: '/inventory/stock-movements/' },
+    { title: 'Stock movements', path: '/inventory/stock-movements/', permission: 'inventory.stock.view' },
   ],
   settings: [
-    { title: 'Organization profile', path: '/organizations/current/' },
-    { title: 'Organization members', path: '/organization-members/' },
-    { title: 'Member invitations', path: '/invitations/' },
-    { title: 'Business type history', path: '/organizations/current/business-type-history/' },
+    { title: 'Organization profile', path: '/organizations/current/', permission: 'access.role.manage' },
+    { title: 'Organization members', path: '/organization-members/', permission: 'access.role.manage' },
+    { title: 'Member invitations', path: '/invitations/', permission: 'access.user.invite' },
+    { title: 'Business type history', path: '/organizations/current/business-type-history/', permission: 'access.role.manage' },
   ],
 };
 
@@ -170,7 +170,7 @@ function DataSection({ section, onNavigate }) {
   );
 }
 
-export default function WorkspaceModuleView({ organizationId, moduleId, title }) {
+export default function WorkspaceModuleView({ organizationId, moduleId, title, permissions = [] }) {
   const [sections, setSections] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -235,9 +235,11 @@ export default function WorkspaceModuleView({ organizationId, moduleId, title })
           return;
         }
 
-        const endpoints = MODULE_ENDPOINTS[moduleId] || [];
+        const endpoints = (MODULE_ENDPOINTS[moduleId] || []).filter((endpoint) =>
+          !endpoint.permission || permissions.includes('*') || permissions.includes(endpoint.permission)
+        );
         if (!endpoints.length) {
-          if (active) setFatalError('No API endpoint has been mapped to this module yet.');
+          if (active) setFatalError('Your current organization role does not include a view permission for this module.');
           return;
         }
 
@@ -271,7 +273,7 @@ export default function WorkspaceModuleView({ organizationId, moduleId, title })
       active = false;
       controller.abort();
     };
-  }, [organizationId, moduleId, refreshKey]);
+  }, [organizationId, moduleId, permissions, refreshKey]);
 
   const navigatePage = async (section, targetUrl) => {
     if (!targetUrl) return;
