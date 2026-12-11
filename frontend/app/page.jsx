@@ -1522,7 +1522,7 @@ export default function App() {
       accounting: ['accounting.account.view', 'accounting.journal.view', 'accounting.ledger.view'],
       projects: ['construction.project.view'],
       boq_wbs: ['construction.project.view'],
-      materials_stores: ['inventory.item.view', 'inventory.stock.view'],
+      materials_stores: ['inventory.item.view', 'inventory.store.view', 'inventory.stock.view'],
       subcontractors: ['construction.project.view'],
       inventory_trade: ['inventory.item.view', 'inventory.stock.view'],
       settings: ['access.role.manage']
