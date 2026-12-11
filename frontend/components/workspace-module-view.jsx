@@ -1,0 +1,296 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, Database, RefreshCw } from 'lucide-react';
+import { apiRequest } from '../lib/api';
+
+const MODULE_ENDPOINTS = {
+  properties: [
+    { title: 'Properties', path: '/properties/' },
+  ],
+  tenancies: [
+    { title: 'Tenancies', path: '/tenancies/' },
+  ],
+  rent_mgmt: [
+    { title: 'Rent receivables', path: '/reports/rent-owed/' },
+    { title: 'Rent reminders', path: '/reports/rent-reminders/' },
+  ],
+  maintenance: [
+    { title: 'Maintenance requests', path: '/maintenance/' },
+  ],
+  invoices_bills: [
+    { title: 'Sales invoices', path: '/sales-invoices/' },
+    { title: 'Purchase bills', path: '/purchase-bills/' },
+  ],
+  banking: [
+    { title: 'Bank accounts', path: '/bank-accounts/' },
+    { title: 'Bank transactions', path: '/bank-transactions/' },
+    { title: 'Bank reconciliations', path: '/bank-reconciliations/' },
+  ],
+  accounting: [
+    { title: 'Chart of accounts', path: '/accounts/' },
+    { title: 'Journal entries', path: '/journals/' },
+    { title: 'Account balances', path: '/reports/account-balances/' },
+  ],
+  projects: [
+    { title: 'Construction projects', path: '/projects/' },
+  ],
+  materials_stores: [
+    { title: 'Inventory items', path: '/inventory/items/' },
+    { title: 'Stores', path: '/inventory/stores/' },
+    { title: 'Stock balances', path: '/inventory/stock-balances/' },
+  ],
+  inventory_trade: [
+    { title: 'Inventory items', path: '/inventory/items/' },
+    { title: 'Stock balances', path: '/inventory/stock-balances/' },
+    { title: 'Stock movements', path: '/inventory/stock-movements/' },
+  ],
+  settings: [
+    { title: 'Organization profile', path: '/organizations/current/' },
+    { title: 'Organization members', path: '/organization-members/' },
+    { title: 'Member invitations', path: '/invitations/' },
+    { title: 'Business type history', path: '/organizations/current/business-type-history/' },
+  ],
+};
+
+const MODULE_DESCRIPTIONS = {
+  properties: 'Property records belonging to the selected organization.',
+  tenancies: 'Lease and tenancy records belonging to the selected organization.',
+  rent_mgmt: 'Rent receivables and reminder data returned by the accounting API.',
+  maintenance: 'Maintenance requests recorded for this organization.',
+  invoices_bills: 'Sales invoices and purchase bills from the live document APIs.',
+  banking: 'Bank accounts, imported transactions and reconciliation records.',
+  accounting: 'The organization chart of accounts, journals and posted account balances.',
+  projects: 'Construction projects registered by this organization.',
+  boq_wbs: 'Bill of quantities and work-breakdown records grouped by construction project.',
+  materials_stores: 'Inventory items, stores and stock balances.',
+  subcontractors: 'Subcontract agreements grouped by construction project.',
+  inventory_trade: 'Inventory items, stock balances and stock movements.',
+  settings: 'Organization profile, membership and business-type history. Some records require administrator permissions.',
+};
+
+function rowsFrom(value) {
+  if (Array.isArray(value)) return value;
+  if (!value || typeof value !== 'object') return [];
+  if (Array.isArray(value.results)) return value.results;
+  for (const key of ['items', 'entries', 'accounts', 'records', 'data']) {
+    if (Array.isArray(value[key])) return value[key];
+  }
+  return Object.keys(value).length ? [value] : [];
+}
+
+function countFrom(value, rows) {
+  if (Number.isInteger(value?.count)) return value.count;
+  if (Number.isInteger(value?.total)) return value.total;
+  return rows.length;
+}
+
+function labelFor(key) {
+  return String(key)
+    .replaceAll('_', ' ')
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function cellText(value) {
+  if (value === null || value === undefined || value === '') return '—';
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (Array.isArray(value)) return value.length ? value.map(cellText).join(', ') : '—';
+  if (typeof value === 'object') {
+    if (value.name) return String(value.name);
+    if (value.label) return String(value.label);
+    return JSON.stringify(value);
+  }
+  return String(value);
+}
+
+function DataSection({ section }) {
+  const rows = section.rows || [];
+  const columns = rows.length
+    ? Object.keys(rows[0]).filter((key) => !['organization', 'organization_id'].includes(key)).slice(0, 6)
+    : [];
+
+  return (
+    <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 sm:px-5">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-900">{section.title}</h2>
+          <p className="mt-0.5 text-xs text-slate-500">{section.path}</p>
+        </div>
+        <span className="rounded-full bg-purple-50 px-2.5 py-1 text-xs font-medium text-purple-800">
+          {section.total} {section.total === 1 ? 'record' : 'records'}
+        </span>
+      </div>
+
+      {section.error ? (
+        <div role="alert" className="flex items-start gap-2 p-4 text-sm text-rose-700">
+          <AlertCircle size={17} className="mt-0.5 shrink-0" />
+          <span>{section.error}</span>
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="px-5 py-9 text-center">
+          <Database className="mx-auto text-slate-300" size={24} />
+          <p className="mt-2 text-sm font-medium text-slate-700">No records found</p>
+          <p className="mt-1 text-xs text-slate-500">The API returned an empty collection for this organization.</p>
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[620px] text-left text-xs">
+            <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
+              <tr>{columns.map((column) => <th key={column} className="px-4 py-3 font-semibold">{labelFor(column)}</th>)}</tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows.slice(0, 25).map((row, index) => (
+                <tr key={row.id || row.uuid || index} className="align-top hover:bg-slate-50/70">
+                  {columns.map((column) => (
+                    <td key={column} className="max-w-[280px] px-4 py-3 text-slate-700">
+                      <span className="block break-words">{cellText(row[column])}</span>
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {section.total > rows.length && (
+            <p className="border-t border-slate-100 px-4 py-2 text-[11px] text-slate-500">
+              Showing {rows.length} records returned by this API response out of {section.total}. Pagination controls will be added with the relevant list workflow.
+            </p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export default function WorkspaceModuleView({ organizationId, moduleId, title }) {
+  const [sections, setSections] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [fatalError, setFatalError] = useState('');
+
+  const description = useMemo(
+    () => MODULE_DESCRIPTIONS[moduleId] || 'Live records returned by the selected organization API.',
+    [moduleId]
+  );
+
+  useEffect(() => {
+    if (!organizationId || !moduleId) return undefined;
+    const controller = new AbortController();
+    let active = true;
+
+    async function load() {
+      setLoading(true);
+      setRefreshing(true);
+      setFatalError('');
+      setSections([]);
+
+      try {
+        if (moduleId === 'boq_wbs' || moduleId === 'subcontractors') {
+          const projectResponse = await apiRequest('/projects/', {
+            organizationId,
+            signal: controller.signal,
+          });
+          const projects = rowsFrom(projectResponse);
+          const nestedPath = moduleId === 'boq_wbs' ? 'boq' : 'subcontracts';
+          const nestedTitle = moduleId === 'boq_wbs' ? 'Bill of quantities' : 'Subcontracts';
+          const nestedResults = await Promise.all(projects.slice(0, 10).map(async (project) => {
+            if (!project.id) return {
+              title: project.name || 'Project',
+              path: `/projects/{project}/${nestedPath}/`,
+              rows: [],
+              total: 0,
+              error: 'The project response did not include an ID, so its related records cannot be loaded.',
+            };
+            const path = `/projects/${project.id}/${nestedPath}/`;
+            try {
+              const response = await apiRequest(path, { organizationId, signal: controller.signal });
+              const rows = rowsFrom(response);
+              return { title: `${project.name || 'Project'} · ${nestedTitle}`, path, rows, total: countFrom(response, rows) };
+            } catch (error) {
+              return { title: `${project.name || 'Project'} · ${nestedTitle}`, path, rows: [], total: 0, error: error.message || 'Unable to load records.' };
+            }
+          }));
+          if (active) {
+            const projectRows = projects.length
+              ? [{ title: 'Construction projects', path: '/projects/', rows: projects, total: countFrom(projectResponse, projects) }]
+              : [{ title: 'Construction projects', path: '/projects/', rows: [], total: 0 }];
+            setSections([...projectRows, ...nestedResults]);
+          }
+          return;
+        }
+
+        const endpoints = MODULE_ENDPOINTS[moduleId] || [];
+        if (!endpoints.length) {
+          if (active) setFatalError('No API endpoint has been mapped to this module yet.');
+          return;
+        }
+
+        const results = await Promise.all(endpoints.map(async (endpoint) => {
+          try {
+            const response = await apiRequest(endpoint.path, {
+              organizationId,
+              signal: controller.signal,
+            });
+            const rows = rowsFrom(response);
+            return { title: endpoint.title, path: endpoint.path, rows, total: countFrom(response, rows) };
+          } catch (error) {
+            return { title: endpoint.title, path: endpoint.path, rows: [], total: 0, error: error.message || 'Unable to load records.' };
+          }
+        }));
+        if (active) setSections(results);
+      } catch (error) {
+        if (active && error.name !== 'AbortError') {
+          setFatalError(error.message || 'Unable to load this module.');
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    }
+
+    load();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [organizationId, moduleId, refreshKey]);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+        <div>
+          <h1 className="text-xl font-semibold text-slate-900">{title || 'Workspace module'}</h1>
+          <p className="mt-1 text-sm text-slate-500">{description}</p>
+          <p className="mt-1 text-xs text-slate-400">Live organization data · Read-only view</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setRefreshKey((value) => value + 1)}
+          disabled={refreshing || loading}
+          className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+        >
+          <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
+          Refresh records
+        </button>
+      </div>
+
+      {loading ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-8 text-sm text-slate-500">Loading records from the selected organization…</div>
+      ) : fatalError ? (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800">{fatalError}</div>
+      ) : (
+        <>
+          {sections.some((section) => section.error) && (
+            <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+              Some endpoints could not be loaded. This may be due to your organization role or the endpoint not being enabled for this company.
+            </div>
+          )}
+          {sections.map((section) => <DataSection key={section.path + section.title} section={section} />)}
+          <p className="text-[11px] text-slate-400">This view does not create, edit, post or delete records. Those workflows will be enabled only after their forms and permission checks are connected.</p>
+        </>
+      )}
+    </div>
+  );
+}
