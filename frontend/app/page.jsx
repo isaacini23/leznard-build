@@ -1161,42 +1161,42 @@ export default function App() {
 
     const metricDefinitions = {
       real_estate: [
-        { key: 'properties', label: 'Properties', path: '/properties/' },
-        { key: 'units', label: 'Units', path: '/units/' },
-        { key: 'tenancies', label: 'Tenancies', path: '/tenancies/' },
-        { key: 'invoices', label: 'Sales invoices', path: '/sales-invoices/' },
-        { key: 'bills', label: 'Purchase bills', path: '/purchase-bills/' },
-        { key: 'bankAccounts', label: 'Bank accounts', path: '/bank-accounts/' }
+        { key: 'properties', label: 'Properties', path: '/properties/', permission: 'properties.property.view' },
+        { key: 'units', label: 'Units', path: '/units/', permission: 'properties.property.view' },
+        { key: 'tenancies', label: 'Tenancies', path: '/tenancies/', permission: 'properties.lease.view' },
+        { key: 'invoices', label: 'Sales invoices', path: '/sales-invoices/', permission: 'sales.invoice.view' },
+        { key: 'bills', label: 'Purchase bills', path: '/purchase-bills/', permission: 'purchases.bill.view' },
+        { key: 'bankAccounts', label: 'Bank accounts', path: '/bank-accounts/', permission: 'banking.account.view' }
       ],
       construction: [
-        { key: 'projects', label: 'Projects', path: '/projects/' },
-        { key: 'invoices', label: 'Sales invoices', path: '/sales-invoices/' },
-        { key: 'bills', label: 'Purchase bills', path: '/purchase-bills/' },
-        { key: 'bankAccounts', label: 'Bank accounts', path: '/bank-accounts/' }
+        { key: 'projects', label: 'Projects', path: '/projects/', permission: 'construction.project.view' },
+        { key: 'invoices', label: 'Sales invoices', path: '/sales-invoices/', permission: 'sales.invoice.view' },
+        { key: 'bills', label: 'Purchase bills', path: '/purchase-bills/', permission: 'purchases.bill.view' },
+        { key: 'bankAccounts', label: 'Bank accounts', path: '/bank-accounts/', permission: 'banking.account.view' }
       ],
       general_business: [
-        { key: 'contacts', label: 'Contacts', path: '/contacts/' },
-        { key: 'inventoryItems', label: 'Inventory items', path: '/inventory/items/' },
-        { key: 'stockBalances', label: 'Stock balances', path: '/inventory/stock-balances/' },
-        { key: 'invoices', label: 'Sales invoices', path: '/sales-invoices/' },
-        { key: 'bills', label: 'Purchase bills', path: '/purchase-bills/' },
-        { key: 'bankAccounts', label: 'Bank accounts', path: '/bank-accounts/' }
+        { key: 'contacts', label: 'Contacts', path: '/contacts/', permission: 'contacts.contact.view' },
+        { key: 'inventoryItems', label: 'Inventory items', path: '/inventory/items/', permission: 'inventory.item.view' },
+        { key: 'stockBalances', label: 'Stock balances', path: '/inventory/stock-balances/', permission: 'inventory.stock.view' },
+        { key: 'invoices', label: 'Sales invoices', path: '/sales-invoices/', permission: 'sales.invoice.view' },
+        { key: 'bills', label: 'Purchase bills', path: '/purchase-bills/', permission: 'purchases.bill.view' },
+        { key: 'bankAccounts', label: 'Bank accounts', path: '/bank-accounts/', permission: 'banking.account.view' }
       ],
       logistics: [
-        { key: 'contacts', label: 'Contacts', path: '/contacts/' },
-        { key: 'inventoryItems', label: 'Inventory items', path: '/inventory/items/' },
-        { key: 'stockBalances', label: 'Stock balances', path: '/inventory/stock-balances/' },
-        { key: 'invoices', label: 'Sales invoices', path: '/sales-invoices/' },
-        { key: 'bills', label: 'Purchase bills', path: '/purchase-bills/' },
-        { key: 'bankAccounts', label: 'Bank accounts', path: '/bank-accounts/' }
+        { key: 'contacts', label: 'Contacts', path: '/contacts/', permission: 'contacts.contact.view' },
+        { key: 'inventoryItems', label: 'Inventory items', path: '/inventory/items/', permission: 'inventory.item.view' },
+        { key: 'stockBalances', label: 'Stock balances', path: '/inventory/stock-balances/', permission: 'inventory.stock.view' },
+        { key: 'invoices', label: 'Sales invoices', path: '/sales-invoices/', permission: 'sales.invoice.view' },
+        { key: 'bills', label: 'Purchase bills', path: '/purchase-bills/', permission: 'purchases.bill.view' },
+        { key: 'bankAccounts', label: 'Bank accounts', path: '/bank-accounts/', permission: 'banking.account.view' }
       ],
       accounting_firm: [
-        { key: 'clientInvitations', label: 'Client invitations', path: '/accountant-invitations/list/' }
+        { key: 'clientInvitations', label: 'Client invitations', path: '/accountant-invitations/list/', permission: 'access.user.invite' }
       ],
       other: [
-        { key: 'invoices', label: 'Sales invoices', path: '/sales-invoices/' },
-        { key: 'bills', label: 'Purchase bills', path: '/purchase-bills/' },
-        { key: 'bankAccounts', label: 'Bank accounts', path: '/bank-accounts/' }
+        { key: 'invoices', label: 'Sales invoices', path: '/sales-invoices/', permission: 'sales.invoice.view' },
+        { key: 'bills', label: 'Purchase bills', path: '/purchase-bills/', permission: 'purchases.bill.view' },
+        { key: 'bankAccounts', label: 'Bank accounts', path: '/bank-accounts/', permission: 'banking.account.view' }
       ]
     };
 
@@ -1204,7 +1204,9 @@ export default function App() {
       const me = await apiRequest('/me/', { organizationId: org.id });
       const permissions = me.permissions || [];
       const canManageOrganization = permissions.includes('*') || permissions.includes('access.role.manage');
-      const specs = metricDefinitions[org.business_type] || metricDefinitions.other;
+      const specs = (metricDefinitions[org.business_type] || metricDefinitions.other).filter((item) =>
+        !item.permission || permissions.includes('*') || permissions.includes(item.permission)
+      );
       const requests = await Promise.allSettled([
         canManageOrganization
           ? apiRequest('/organizations/current/', { organizationId: org.id })
@@ -1581,7 +1583,7 @@ export default function App() {
               {workspaceSummary?.apiErrors?.length>0 && <div role="status" className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-900"><p className="font-semibold">Some organization data could not be loaded.</p><ul className="list-disc pl-5 mt-2 space-y-1">{workspaceSummary.apiErrors.map(item=><li key={item.endpoint}>{item.endpoint}: {item.message}</li>)}</ul></div>}
               <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">{metrics.map(({key,label,value})=><div key={key} className="bg-white border border-slate-200/90 rounded-xl p-5 shadow-xs"><p className="text-xs font-medium text-slate-500">{label}</p><p className="text-2xl font-semibold text-slate-900 mt-2 tabular-nums">{countText(value)}</p><p className="text-xs text-slate-400 mt-1">Records in this organization</p></div>)}</section>
               <section className="grid grid-cols-1 lg:grid-cols-3 gap-6"><div className="lg:col-span-2 bg-white rounded-xl border border-slate-200/90 p-5 shadow-xs"><h2 className="text-sm font-semibold">Organization details</h2><dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4 text-sm"><div><dt className="text-xs text-slate-500">Legal name</dt><dd className="font-medium mt-1">{profile.legal_name||'—'}</dd></div><div><dt className="text-xs text-slate-500">Country</dt><dd className="font-medium mt-1">{profile.country||'—'}</dd></div><div><dt className="text-xs text-slate-500">Base currency</dt><dd className="font-medium mt-1">{profile.base_currency||'—'}</dd></div><div><dt className="text-xs text-slate-500">Fiscal year starts</dt><dd className="font-medium mt-1">{profile.fiscal_year_start_month?`Month ${profile.fiscal_year_start_month}`:'—'}</dd></div></dl></div><div className="bg-white rounded-xl border border-slate-200/90 p-5 shadow-xs"><h2 className="text-sm font-semibold">Access & security</h2><p className="text-xs text-slate-500 mt-2">Your workspace is isolated by the selected organization context.</p><p className="text-xs text-slate-500 mt-4">Permissions returned by the API</p><div className="flex flex-wrap gap-1.5 mt-2">{(workspaceSummary?.me?.permissions||[]).length?workspaceSummary.me.permissions.map(permission=><span key={permission} className="text-[11px] rounded-md bg-purple-50 text-purple-800 border border-purple-100 px-2 py-1">{permission}</span>):<span className="text-xs text-slate-400">No permission details returned</span>}</div></div></section>
-            </> : <WorkspaceModuleView organizationId={selectedOrganization?.id} moduleId={activeNav} title={activeModule?.label} />}
+            </> : <WorkspaceModuleView organizationId={selectedOrganization?.id} moduleId={activeNav} title={activeModule?.label} permissions={permissions} />}
           </main>
         </div>
       </div>
