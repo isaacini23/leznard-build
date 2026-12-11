@@ -160,13 +160,13 @@ class PortalCompaniesView(APIView):
         accesses = TenantPortalAccess.objects.filter(
             user=request.user, is_active=True
         ).select_related("organization").order_by("organization__name")
-        return Response([
-            {
+        companies = {}
+        for access in accesses:
+            companies.setdefault(str(access.organization_id), {
                 "id": str(access.organization_id),
                 "name": access.organization.name,
-            }
-            for access in accesses
-        ])
+            })
+        return Response(list(companies.values()))
 
 
 class _PortalView(APIView):
