@@ -151,6 +151,24 @@ class PortalInviteView(APIView):
 # ---- tenant portal: the tenant's own view ---------------------------------------------------
 
 
+class PortalCompaniesView(APIView):
+    """List only the organizations where the signed-in user has active tenant portal access."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        accesses = TenantPortalAccess.objects.filter(
+            user=request.user, is_active=True
+        ).select_related("organization").order_by("organization__name")
+        return Response([
+            {
+                "id": str(access.organization_id),
+                "name": access.organization.name,
+            }
+            for access in accesses
+        ])
+
+
 class _PortalView(APIView):
     """Signed-in tenants only see their own records, in the company they were invited by."""
 
@@ -193,9 +211,11 @@ class PortalHomeView(_PortalView):
             tenancies = Tenancy.objects.filter(tenant_id=self.access.contact_id).select_related("unit__property")
             return Response({
                 "company": self.access.organization.name,
+                "base_currency": self.access.organization.base_currency,
                 "tenant": self.contact().display_name,
                 "tenancies": [{
-                    "id": str(t.pk), "property": t.unit.property.name, "unit": t.unit.label,
+                    "id": str(t.pk), "unit_id": str(t.unit_id),
+                    "property": t.unit.property.name, "unit": t.unit.label,
                     "status": t.status, "start_date": t.start_date, "end_date": t.end_date,
                     "rent_amount": str(t.rent_amount), "rent_frequency": t.rent_frequency,
                 } for t in tenancies],
