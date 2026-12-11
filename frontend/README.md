@@ -31,6 +31,8 @@ The Next.js rewrite proxies `/api/v1/*` to `LEZNARD_BACKEND_URL`, keeping the br
 - Paginated API responses expose Previous/Next controls. Each request keeps the selected `X-Organization-ID` context.
 - Modules are hidden when the selected membership does not include any of their required view permissions. Backend permission checks remain authoritative.
 - `POST /api/v1/logout/` ends the session.
+- The `/tenant-portal` route resolves the signed-in renter's authorized companies through `GET /portal/companies/`, supports switching between those companies, and uses the returned tenancy unit ID and company base currency.
+- The `/accounting-practice` route is linked from the selected Accounting Firm workspace and uses the already-merged firm invitation APIs.
 - API calls include browser credentials and forward the Django CSRF cookie when available.
 
 ## Scope note
