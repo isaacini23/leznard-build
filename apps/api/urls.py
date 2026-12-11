@@ -16,8 +16,10 @@ from . import (
     views,
 )
 from apps.payments import banking_views
+from apps.audit.views import AuditEventListView
 
 urlpatterns = [
+    path("audit-events/", AuditEventListView.as_view()),
     path("me/", views.MeView.as_view()),
     path("roles/", views.RoleListView.as_view()),
     path("register/", views.RegisterView.as_view()),
