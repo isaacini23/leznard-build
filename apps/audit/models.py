@@ -2,11 +2,32 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 
-from apps.core.models import TenantModel
+from apps.core.models import TenantManager, TenantModel
+
+
+class ImmutableAuditQuerySet(models.QuerySet):
+    """Prevent bulk operations from bypassing AuditEvent model guards."""
+
+    def update(self, **kwargs):
+        raise ValidationError("Audit events are immutable.")
+
+    def delete(self):
+        raise ValidationError("Audit events cannot be deleted.")
+
+
+class AuditEventManager(TenantManager.from_queryset(ImmutableAuditQuerySet)):
+    pass
+
+
+class AuditEventUnscopedManager(models.Manager.from_queryset(ImmutableAuditQuerySet)):
+    pass
 
 
 class AuditEvent(TenantModel):
     """Append-only record of a meaningful action inside one organization."""
+
+    objects = AuditEventManager()
+    unscoped = AuditEventUnscopedManager()
 
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True,
