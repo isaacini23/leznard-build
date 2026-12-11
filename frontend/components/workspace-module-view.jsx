@@ -7,6 +7,7 @@ import { apiRequest } from '../lib/api';
 const MODULE_ENDPOINTS = {
   properties: [
     { title: 'Properties', path: '/properties/' },
+    { title: 'Units', path: '/units/' },
   ],
   tenancies: [
     { title: 'Tenancies', path: '/tenancies/' },
@@ -199,25 +200,32 @@ export default function WorkspaceModuleView({ organizationId, moduleId, title })
             signal: controller.signal,
           });
           const projects = rowsFrom(projectResponse);
-          const nestedPath = moduleId === 'boq_wbs' ? 'boq' : 'subcontracts';
-          const nestedTitle = moduleId === 'boq_wbs' ? 'Bill of quantities' : 'Subcontracts';
-          const nestedResults = await Promise.all(projects.slice(0, 10).map(async (project) => {
-            if (!project.id) return {
-              title: project.name || 'Project',
-              path: `/projects/{project}/${nestedPath}/`,
-              rows: [],
-              total: 0,
-              error: 'The project response did not include an ID, so its related records cannot be loaded.',
-            };
-            const path = `/projects/${project.id}/${nestedPath}/`;
-            try {
-              const response = await apiRequest(path, { organizationId, signal: controller.signal });
-              const rows = rowsFrom(response);
-              return { title: `${project.name || 'Project'} · ${nestedTitle}`, path, rows, total: countFrom(response, rows), next: response?.next || null, previous: response?.previous || null };
-            } catch (error) {
-              return { title: `${project.name || 'Project'} · ${nestedTitle}`, path, rows: [], total: 0, error: error.message || 'Unable to load records.' };
-            }
-          }));
+          const nestedDefinitions = moduleId === 'boq_wbs'
+            ? [
+                { endpoint: 'boq', title: 'Bill of quantities' },
+                { endpoint: 'wbs', title: 'Work breakdown' },
+                { endpoint: 'valuations', title: 'Valuations' },
+              ]
+            : [{ endpoint: 'subcontracts', title: 'Subcontracts' }];
+          const nestedResults = await Promise.all(projects.slice(0, 10).flatMap((project) =>
+            nestedDefinitions.map(async ({ endpoint, title: nestedTitle }) => {
+              if (!project.id) return {
+                title: `${project.name || 'Project'} · ${nestedTitle}`,
+                path: `/projects/{project}/${endpoint}/`,
+                rows: [],
+                total: 0,
+                error: 'The project response did not include an ID, so its related records cannot be loaded.',
+              };
+              const path = `/projects/${project.id}/${endpoint}/`;
+              try {
+                const response = await apiRequest(path, { organizationId, signal: controller.signal });
+                const rows = rowsFrom(response);
+                return { title: `${project.name || 'Project'} · ${nestedTitle}`, path, rows, total: countFrom(response, rows), next: response?.next || null, previous: response?.previous || null };
+              } catch (error) {
+                return { title: `${project.name || 'Project'} · ${nestedTitle}`, path, rows: [], total: 0, error: error.message || 'Unable to load records.' };
+              }
+            })
+          ));
           if (active) {
             const projectRows = projects.length
               ? [{ title: 'Construction projects', path: '/projects/', rows: projects, total: countFrom(projectResponse, projects), next: projectResponse?.next || null, previous: projectResponse?.previous || null }]
