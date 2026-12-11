@@ -124,6 +124,7 @@ urlpatterns = [
     path("reports/rent-reminders/", tenant_space_views.RentRemindersView.as_view()),
     path("properties/<uuid:property_id>/owner-payouts/", tenant_space_views.OwnerPayoutsView.as_view()),
     path("contacts/<uuid:contact_id>/portal-invite/", tenant_space_views.PortalInviteView.as_view()),
+    path("portal/companies/", tenant_space_views.PortalCompaniesView.as_view()),
     path("portal/accept/", tenant_space_views.PortalAcceptView.as_view()),
     path("portal/", tenant_space_views.PortalHomeView.as_view()),
     path("portal/tenancies/", tenant_space_views.PortalTenancyListView.as_view()),
