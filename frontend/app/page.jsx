@@ -342,7 +342,7 @@ export default function App() {
       const me = await apiRequest('/me/', { organizationId: org.id });
       const permissions = me.permissions || [];
       const canManageOrganization = permissions.includes('*') || permissions.includes('access.role.manage');
-      const specs = (metricDefinitions[org.business_type] || metricDefinitions.other).filter((item) =>
+      const specs = (WORKSPACE_METRIC_DEFINITIONS[org.business_type] || WORKSPACE_METRIC_DEFINITIONS.other).filter((item) =>
         !item.permission || permissions.includes('*') || permissions.includes(item.permission)
       );
       const requests = await Promise.allSettled([
@@ -352,7 +352,6 @@ export default function App() {
         ...specs.map((item) => apiRequest(item.path, { organizationId: org.id }))
       ]);
       const profileResult = requests[0];
-      ;
       const apiErrors = [];
       const metrics = specs.map((spec, index) => {
         const result = requests[index + 1];
