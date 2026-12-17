@@ -116,3 +116,28 @@ These are UI configuration maps, not authorization enforcement. Backend permissi
 | Export | Purpose |
 |---|---|
 | `formatCount(value)` | Formats a count with the runtime locale and returns an em dash for a missing value. |
+
+
+## Dashboard orchestration extraction (fourth extraction)
+
+### `services/demo-workspace-actions.js`
+
+| Export | Purpose |
+|---|---|
+| `createDemoWorkspaceActions(dependencies)` | Creates the existing prototype workspace event handlers for switching workspaces, toggling demo reconciliation, creating demo documents, changing demo accountant permissions, accepting/declining practice invitations, and assigning practice staff. The handler bodies were moved without changing their state-update rules or user-facing messages. |
+
+The factory receives page-owned state and setters explicitly. It does not own persistent state and does not replace live API operations.
+
+### `hooks/use-organization-session.js`
+
+| Export | Purpose |
+|---|---|
+| `useOrganizationSession(dependencies)` | Restores the authenticated session, reads the last selected organization from session storage, loads the selected organization's profile and permission-filtered dashboard metrics, and exposes `openOrganizationWorkspace(org)`. |
+
+The existing `/me/` and `/organizations/current/` requests, metric endpoint selection, organization ID propagation, error handling, and session-storage key are unchanged. The hook receives route-owned React setters rather than creating duplicate state.
+
+## Preservation notes
+
+- This batch is a structural move: existing demo action bodies and organization-session control flow are retained.
+- No backend, database, API endpoint, request payload, permission name, route, or visual design changes are intended.
+- Keep the dashboard as the owner of page state; extracted modules receive the state/setters they need rather than creating competing sources of truth.
