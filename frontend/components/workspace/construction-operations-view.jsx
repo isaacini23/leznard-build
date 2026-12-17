@@ -5,6 +5,7 @@ import { StatusBadge, formatCurrency } from '../shared/financial-visuals';
 
 export default function ConstructionOperationsView({ isPracticeWorkspace, currentTenant, activeNav, setQuickModalOpen }) {
   return (
+    <>
           {!isPracticeWorkspace &&
             currentTenant.type === 'construction' &&
             ['projects', 'boq_wbs', 'materials_stores', 'subcontractors'].includes(activeNav) && (
@@ -147,5 +148,6 @@ export default function ConstructionOperationsView({ isPracticeWorkspace, curren
             )}
 
 
+    </>
   );
 }
