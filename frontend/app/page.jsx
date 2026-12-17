@@ -7,6 +7,8 @@ import { INITIAL_TENANTS, ACCOUNTING_FIRM_PRACTICE } from '../data/demo-workspac
 import { MODULE_DEFINITIONS } from '../config/workspace-navigation';
 import { BUSINESS_TYPE_LABELS, BUSINESS_MODULES, MODULE_PERMISSIONS, WORKSPACE_METRIC_DEFINITIONS } from '../config/business-workspaces';
 import { useWorkspaceNavigation } from '../hooks/use-workspace-navigation';
+import { useOrganizationSession } from '../hooks/use-organization-session';
+import { createDemoWorkspaceActions } from '../services/demo-workspace-actions';
 import { countApiRecords } from '../utils/api-data';
 import { formatCount } from '../utils/formatters';
 import WorkspaceModuleView from '../components/workspace-module-view';
@@ -147,170 +149,23 @@ export default function App() {
       accountantSession.permissions.includes('Audit Project WIP & Journals')
   );
 
-  // Switch between direct company workspaces or the Accounting Firm Practice
-  const handleSelectWorkspace = (workspaceId, guestSession = null, initialNav = null) => {
-    setActiveWorkspaceId(workspaceId);
-    setAccountantSession(guestSession);
-    setSwitcherOpen(false);
-    setMobileMenuOpen(false);
-    setLedgerFilter('All');
-    setLedgerSearch('');
-    setSelectedPropertyFilter('All');
-    setAuthScreenMode('app');
-
-    if (workspaceId === 'sterling-vance-practice') {
-      setActiveNav(initialNav || 'practice_overview');
-      triggerToast('Switched to Sterling & Vance LLP Independent Practice Portal');
-    } else {
-      setActiveNav(initialNav || 'dashboard');
-      const targetName = tenants[workspaceId]?.name || workspaceId;
-      if (guestSession) {
-        triggerToast(`Opened ${targetName} in Practice Session (${guestSession.permissionLevel})`);
-      } else {
-        triggerToast(`Switched workspace to ${targetName}`);
-      }
-    }
-  };
-
-  // Toggle Bank Feed Reconciliation Match
-  const handleToggleReconcile = (feedId) => {
-    if (isPracticeWorkspace) return;
-    if (!canAccountantReconcile) {
-      triggerToast('Action restricted: Your external accountant role has Read-Only Audit permissions.');
-      return;
-    }
-    setTenants((prev) => {
-      const tenant = prev[activeWorkspaceId];
-      const updatedFeed = tenant.bankFeed.map((item) =>
-        item.id === feedId ? { ...item, matched: !item.matched } : item
-      );
-      return {
-        ...prev,
-        [activeWorkspaceId]: {
-          ...tenant,
-          bankFeed: updatedFeed
-        }
-      };
-    });
-    triggerToast('Bank feed reconciliation status updated in isolated ledger');
-  };
-
-  // Create New Invoice or Bill in Active Tenant
-  const handleCreateDocument = (e) => {
-    e.preventDefault();
-    if (!newDocParty.trim() || !newDocAmount || isPracticeWorkspace) return;
-    if (!canAccountantCreateEntries) {
-      triggerToast('Action restricted: Write permissions not granted by client owner.');
-      return;
-    }
-    const prefix = newDocType === 'Invoice' ? 'INV' : 'BILL';
-    const code =
-      activeWorkspaceId === 'vanguard-estates'
-        ? 'VE'
-        : activeWorkspaceId === 'apex-civil'
-        ? 'AC'
-        : activeWorkspaceId === 'horizon-logistics'
-        ? 'HL'
-        : 'MT';
-    const newEntry = {
-      id: `${prefix}-${code}-${Math.floor(1000 + Math.random() * 9000)}`,
-      type: newDocType,
-      party: newDocParty.trim(),
-      date: '2026-12-02',
-      dueDate: newDocDueDate,
-      amount: parseFloat(newDocAmount),
-      status: newDocType === 'Invoice' ? 'Unpaid' : 'Draft'
-    };
-
-    setTenants((prev) => ({
-      ...prev,
-      [activeWorkspaceId]: {
-        ...prev[activeWorkspaceId],
-        invoices: [newEntry, ...prev[activeWorkspaceId].invoices]
-      }
-    }));
-
-    setNewDocParty('');
-    setNewDocAmount('');
-    setQuickModalOpen(false);
-    triggerToast(`Created ${newEntry.id} (${formatCurrency(newEntry.amount)}) in ${currentTenant.name}`);
-  };
-
-  // Toggle External Accountant Permissions in Company Settings
-  const handleToggleAccountantPerm = (perm) => {
-    if (isPracticeWorkspace) return;
-    setTenants((prev) => {
-      const tenant = prev[activeWorkspaceId];
-      const exists = tenant.accountantAccess.grantedPermissions.includes(perm);
-      const updated = exists
-        ? tenant.accountantAccess.grantedPermissions.filter((p) => p !== perm)
-        : [...tenant.accountantAccess.grantedPermissions, perm];
-      return {
-        ...prev,
-        [activeWorkspaceId]: {
-          ...tenant,
-          accountantAccess: {
-            ...tenant.accountantAccess,
-            grantedPermissions: updated
-          }
-        }
-      };
-    });
-    triggerToast('Updated external accounting firm access permissions');
-  };
-
-  // Accept Pending Client Invitation in Firm Practice & Add to Active Directory
-  const handleAcceptInvite = (invite) => {
-    const newClientRecord = {
-      tenantId: invite.tenantId,
-      name: invite.companyName,
-      businessType: invite.businessType,
-      badgeColor: invite.badgeColor,
-      closeStatus: 'Onboarding (100%)',
-      draftEntries: 1,
-      unreconciledLines: 1,
-      overdueInvoices: 0,
-      assignedStaff: 'Claire Vance, CPA',
-      permissions: invite.permissions,
-      permissionLevel: invite.permissionLevel,
-      lastActivity: 'Just now'
-    };
-
-    setPracticeData((prev) => ({
-      ...prev,
-      pendingInvites: prev.pendingInvites.filter((i) => i.id !== invite.id),
-      clients: [newClientRecord, ...prev.clients],
-      kpis: prev.kpis.map((k, idx) =>
-        idx === 0
-          ? {
-              ...k,
-              value: `${prev.clients.length + 1} Active`,
-              delta: '0 Pending'
-            }
-          : k
-      )
-    }));
-    triggerToast(`Accepted engagement: ${invite.companyName} added to Client Directory`);
-  };
-
-  const handleDeclineInvite = (invite) => {
-    setPracticeData((prev) => ({
-      ...prev,
-      pendingInvites: prev.pendingInvites.filter((i) => i.id !== invite.id)
-    }));
-    triggerToast(`Declined invitation from ${invite.companyName}`);
-  };
-
-  // Reassign Staff Partner to a Client in Practice Team View
-  const handleAssignClientStaff = (tenantId, newStaffName) => {
-    setPracticeData((prev) => ({
-      ...prev,
-      clients: prev.clients.map((c) =>
-        c.tenantId === tenantId ? { ...c, assignedStaff: newStaffName } : c
-      )
-    }));
-    triggerToast(`Assigned ${newStaffName} to client engagement`);
-  };
+  const {
+    handleSelectWorkspace,
+    handleToggleReconcile,
+    handleCreateDocument,
+    handleToggleAccountantPerm,
+    handleAcceptInvite,
+    handleDeclineInvite,
+    handleAssignClientStaff
+  } = createDemoWorkspaceActions({
+    tenants, isPracticeWorkspace, activeWorkspaceId, currentTenant,
+    canAccountantReconcile, canAccountantCreateEntries,
+    newDocType, newDocParty, newDocAmount, newDocDueDate,
+    setTenants, setPracticeData, setActiveWorkspaceId, setAccountantSession,
+    setSwitcherOpen, setMobileMenuOpen, setLedgerFilter, setLedgerSearch,
+    setSelectedPropertyFilter, setAuthScreenMode, setActiveNav,
+    setNewDocParty, setNewDocAmount, setQuickModalOpen, triggerToast
+  });
 
   const sidebarGroups = useWorkspaceNavigation(isPracticeWorkspace, currentTenant, accountantSession);
 
@@ -326,87 +181,11 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  async function openOrganizationWorkspace(org) {
-    setSelectedOrganization(org);
-    setActiveWorkspaceId(org.id);
-    setActiveNav('dashboard');
-    setWorkspaceLoading(true);
-    setWorkspaceSummary(null);
-    setAuthScreenMode('connected');
-    setLoginError('');
-    window.sessionStorage.setItem('leznard:selectedOrganizationId', String(org.id));
-
-
-
-    try {
-      const me = await apiRequest('/me/', { organizationId: org.id });
-      const permissions = me.permissions || [];
-      const canManageOrganization = permissions.includes('*') || permissions.includes('access.role.manage');
-      const specs = (WORKSPACE_METRIC_DEFINITIONS[org.business_type] || WORKSPACE_METRIC_DEFINITIONS.other).filter((item) =>
-        !item.permission || permissions.includes('*') || permissions.includes(item.permission)
-      );
-      const requests = await Promise.allSettled([
-        canManageOrganization
-          ? apiRequest('/organizations/current/', { organizationId: org.id })
-          : Promise.resolve(null),
-        ...specs.map((item) => apiRequest(item.path, { organizationId: org.id }))
-      ]);
-      const profileResult = requests[0];
-      const apiErrors = [];
-      const metrics = specs.map((spec, index) => {
-        const result = requests[index + 1];
-        if (result.status === 'rejected') {
-          apiErrors.push({ endpoint: spec.path, message: result.reason?.message || 'Request failed' });
-          return { key: spec.key, label: spec.label, value: null };
-        }
-        return { key: spec.key, label: spec.label, value: countApiRecords(result.value) };
-      });
-      if (profileResult.status === 'rejected') {
-        apiErrors.push({ endpoint: '/organizations/current/', message: profileResult.reason?.message || 'Request failed' });
-      }
-      setWorkspaceSummary({
-        me,
-        profile: profileResult.status === 'fulfilled' ? profileResult.value : null,
-        apiErrors,
-        metrics
-      });
-    } catch (error) {
-      setWorkspaceSummary({ error: error.message || 'Unable to load this organization.' });
-    } finally {
-      setWorkspaceLoading(false);
-    }
-  }
-  // Restore the authenticated session and the last selected organization.
-  useEffect(() => {
-    let active = true;
-    async function restoreSession() {
-      try {
-        const result = await apiRequest('/me/');
-        if (!active) return;
-        const memberships = result.organizations || [];
-        setCurrentUser({ email: result.email, full_name: result.full_name });
-        setOrganizations(memberships);
-
-        const savedOrganizationId = window.sessionStorage.getItem('leznard:selectedOrganizationId');
-        const savedOrganization = memberships.find((org) => String(org.id) === savedOrganizationId);
-        if (savedOrganization) {
-          await openOrganizationWorkspace(savedOrganization);
-        } else {
-          window.sessionStorage.removeItem('leznard:selectedOrganizationId');
-          setAuthScreenMode('portal');
-        }
-      } catch (error) {
-        if (error.status !== 401 && error.status !== 403) {
-          setLoginError(error.message || 'Unable to restore your Leznard session.');
-        }
-        window.sessionStorage.removeItem('leznard:selectedOrganizationId');
-      } finally {
-        if (active) setAuthChecking(false);
-      }
-    }
-    restoreSession();
-    return () => { active = false; };
-  }, []);
+  const { openOrganizationWorkspace } = useOrganizationSession({
+    setSelectedOrganization, setActiveWorkspaceId, setActiveNav,
+    setWorkspaceLoading, setWorkspaceSummary, setAuthScreenMode,
+    setLoginError, setCurrentUser, setOrganizations, setAuthChecking
+  });
 
   // ==========================================================================
   // 5. AUTHENTICATION & ORGANIZATION PORTAL SCREENS (LOGIN & WORKSPACE PICKER)
