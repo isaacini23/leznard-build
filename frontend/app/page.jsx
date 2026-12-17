@@ -1,7 +1,6 @@
 'use client';
 
 import { apiRequest } from '../lib/api';
-import { formatCurrency, StatusBadge, FinancialBarChart } from '../components/shared/financial-visuals';
 import { useToast } from '../hooks/use-toast';
 import { INITIAL_TENANTS, ACCOUNTING_FIRM_PRACTICE } from '../data/demo-workspaces';
 import { MODULE_DEFINITIONS } from '../config/workspace-navigation';
@@ -22,65 +21,25 @@ import InventoryOperationsView from '../components/workspace/inventory-operation
 import CompanyOperationsViews from '../components/workspace/company-operations-views';
 import WorkspaceModals from '../components/workspace/workspace-modals';
 import Link from 'next/link';
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Building2,
   HardHat,
   Briefcase,
   Calculator,
-  LayoutDashboard,
-  Home,
-  Users,
-  Key,
-  Receipt,
-  Wrench,
-  UserCheck,
-  FileText,
-  Landmark,
-  BookOpen,
-  BarChart3,
-  Settings,
-  Layers,
-  ClipboardList,
-  Compass,
-  Package,
-  Warehouse,
-  Truck,
   CheckCircle2,
-  TrendingUp,
-  TrendingDown,
   ChevronDown,
-  ChevronRight,
   Search,
   Bell,
   Plus,
-  ShieldCheck,
   ArrowUpRight,
-  ArrowDownRight,
-  Filter,
-  Download,
   Check,
-  X,
   Menu,
   LogOut,
   ExternalLink,
-  AlertCircle,
-  Clock,
-  SlidersHorizontal,
-  ArrowLeftRight,
   Lock,
-  Eye,
-  Edit3,
-  CheckSquare,
-  FolderKanban,
-  Sparkles,
   Building,
-  MapPin,
   Calendar,
-  CreditCard,
-  FileSpreadsheet,
-  UserPlus,
-  RefreshCw,
   ChevronLeft
 } from 'lucide-react';
 
