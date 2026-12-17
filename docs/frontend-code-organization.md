@@ -1,0 +1,65 @@
+# Frontend code organisation and function reference
+
+This guide describes the frontend's reusable-code conventions and the modules introduced by the refactoring batch.
+
+## Folder responsibilities
+
+- `app/`: Next.js routes and route-level composition. Keep page files focused on screen composition and route state.
+- `components/`: reusable visual components. Group feature-specific components in subfolders.
+- `hooks/`: reusable React state and lifecycle behaviour. Custom hooks must follow React hook rules.
+- `lib/`: infrastructure integrations such as the authenticated API client.
+- `services/`: feature-level API operations when a feature needs a dedicated service layer.
+- `utils/`: pure, framework-independent formatting and data helpers.
+- `docs/`: architecture notes and the maintained function catalogue.
+
+## Extracted modules
+
+### `components/shared/financial-visuals.jsx`
+
+| Export | Purpose | Inputs |
+|---|---|---|
+| `StatusBadge` | Displays a status label with a semantic colour treatment. | `status` |
+| `FinancialBarChart` | Displays a two-series revenue/expense bar chart and peak-period summary. | `title`, `data`, optional `revLabel`, `expLabel` |
+| `formatCurrency` | Formats a numeric amount as USD using the existing dashboard formatting rules. | `num` |
+
+### `hooks/use-toast.js`
+
+| Export | Purpose | Inputs / return value |
+|---|---|---|
+| `useToast` | Owns transient toast state and clears each message after the configured duration. | Optional duration in milliseconds; returns `toastMessage` and `triggerToast(message)`. |
+
+### Existing infrastructure modules
+
+| Module | Export / function | Purpose |
+|---|---|---|
+| `lib/api.js` | `apiRequest(path, options)` | Sends authenticated API requests, adds organization and CSRF headers, parses responses, and raises structured errors. |
+| `lib/api.js` | `readCookie(name)` | Reads a browser cookie for CSRF handling. |
+| `lib/api.js` | `getErrorMessage(payload, status)` | Converts API error payloads into a safe user-facing message. |
+| `components/workspace-module-view.jsx` | `rowsFrom(value)` | Normalises list-like API payloads into row arrays. |
+| `components/workspace-module-view.jsx` | `countFrom(value, rows)` | Uses API-provided totals when available, otherwise the current row count. |
+| `components/workspace-module-view.jsx` | `labelFor(key)` | Converts field keys into readable labels. |
+| `components/workspace-module-view.jsx` | `cellText(value)` | Converts supported values into safe table-cell text. |
+
+## Import examples
+
+```jsx
+import { FinancialBarChart, StatusBadge } from '../components/shared/financial-visuals';
+import { useToast } from '../hooks/use-toast';
+
+const { toastMessage, triggerToast } = useToast();
+```
+
+## Refactoring rules
+
+1. Keep page files focused on composing screens and coordinating route-level state.
+2. Put reusable visual elements in feature or shared component folders.
+3. Put React state/effect abstractions in custom hooks; never call hooks from ordinary utility modules.
+4. Put pure calculations and formatting in `utils/` or a domain-specific helper module.
+5. Put HTTP calls behind `lib/api.js` or feature services; do not duplicate authentication, CSRF, or organisation-header logic.
+6. Keep names descriptive and use named exports for shared functions/components.
+7. Update this catalogue whenever a shared export is added, moved, renamed, or removed.
+8. Do not extract stateful page callbacks unless their dependencies and ownership are explicit; avoid moving closures that depend on page-local state into generic modules.
+
+## Remaining refactoring candidates
+
+The main dashboard still contains legacy prototype/demo workspace data, workspace navigation definitions, authentication/organisation orchestration, dashboard composition, and several large operational UI sections. These should be split in feature-sized follow-up changes after mapping their dependencies and existing tests. Live API data and permission checks must remain authoritative; prototype sample records must never replace empty or failed live API responses.
