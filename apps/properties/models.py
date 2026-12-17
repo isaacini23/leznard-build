@@ -113,6 +113,22 @@ class Unit(TenantModel):
         WAREHOUSE = "warehouse", "Warehouse"
         OTHER = "other", "Other"
 
+    class AccommodationType(models.TextChoices):
+        SINGLE_ROOM = "single_room", "Single room"
+        SELF_CONTAINED = "self_contained", "Self-contained"
+        ROOM_AND_PARLOUR = "room_and_parlour", "Room and parlour"
+        FLAT = "flat", "Flat / apartment"
+        BUNGALOW = "bungalow", "Bungalow"
+        HOUSE = "house", "House"
+        SHOP = "shop", "Shop"
+        OFFICE = "office", "Office"
+        WAREHOUSE = "warehouse", "Warehouse"
+        OTHER = "other", "Other"
+
+    class BathroomType(models.TextChoices):
+        SHARED = "shared", "Shared bathroom"
+        PRIVATE = "private", "Private bathroom"
+
     class Occupancy(models.TextChoices):
         VACANT = "vacant", "Vacant"
         OCCUPIED = "occupied", "Occupied"
@@ -124,6 +140,8 @@ class Unit(TenantModel):
     )
     label = models.CharField(max_length=50)
     unit_type = models.CharField(max_length=20, choices=UnitType.choices)
+    accommodation_type = models.CharField(max_length=24, choices=AccommodationType.choices, blank=True)
+    bathroom_type = models.CharField(max_length=16, choices=BathroomType.choices, blank=True)
     floor = models.CharField(max_length=20, blank=True)
     bedrooms = models.PositiveSmallIntegerField(null=True, blank=True)
     bathrooms = models.PositiveSmallIntegerField(null=True, blank=True)
@@ -152,6 +170,33 @@ class Unit(TenantModel):
             raise ValidationError({"rent_amount": "Rent cannot be negative."})
         if self.area_sqm is not None and self.area_sqm <= 0:
             raise ValidationError({"area_sqm": "Area must be more than zero."})
+        if self.accommodation_type == self.AccommodationType.SINGLE_ROOM:
+            if self.bathroom_type not in (self.BathroomType.SHARED, self.BathroomType.PRIVATE):
+                raise ValidationError({"bathroom_type": "Choose whether the single room has a shared or private bathroom."})
+            if self.unit_type != self.UnitType.ROOM:
+                raise ValidationError({"unit_type": "A single room must use the room unit category."})
+        elif self.accommodation_type == self.AccommodationType.SELF_CONTAINED:
+            if self.bathroom_type != self.BathroomType.PRIVATE:
+                raise ValidationError({"bathroom_type": "A self-contained unit must have a private bathroom."})
+            if self.unit_type != self.UnitType.ROOM:
+                raise ValidationError({"unit_type": "A self-contained unit must use the room unit category."})
+            if self.bathrooms not in (None, 1):
+                raise ValidationError({"bathrooms": "A self-contained unit must have one bathroom."})
+        elif self.accommodation_type == self.AccommodationType.ROOM_AND_PARLOUR:
+            if self.unit_type != self.UnitType.FLAT or self.bedrooms != 1:
+                raise ValidationError({"bedrooms": "Room and parlour must be recorded as one bedroom under the flat category."})
+            if not self.bathrooms or self.bathrooms < 1:
+                raise ValidationError({"bathrooms": "Enter at least one bathroom."})
+        elif self.accommodation_type in (
+            self.AccommodationType.FLAT, self.AccommodationType.BUNGALOW, self.AccommodationType.HOUSE
+        ):
+            expected_type = self.UnitType.FLAT if self.accommodation_type == self.AccommodationType.FLAT else self.UnitType.HOUSE
+            if self.unit_type != expected_type:
+                raise ValidationError({"unit_type": "The unit category does not match the accommodation type."})
+            if not self.bedrooms or self.bedrooms < 1:
+                raise ValidationError({"bedrooms": "Enter at least one bedroom."})
+            if not self.bathrooms or self.bathrooms < 1:
+                raise ValidationError({"bathrooms": "Enter at least one bathroom."})
         if self.property_id:
             _same_company(self, "property", self.property)
             if self.building_id:
