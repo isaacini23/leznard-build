@@ -107,11 +107,17 @@ class Unit(TenantModel):
     class UnitType(models.TextChoices):
         FLAT = "flat", "Flat / apartment"
         HOUSE = "house", "House"
-        ROOM = "room", "Room"
+        ROOM = "room", "Room (legacy)"
+        SINGLE_ROOM = "single_room", "Single room"
+        SELF_CONTAINED = "self_contained", "Self-contained"
         SHOP = "shop", "Shop"
         OFFICE = "office", "Office"
         WAREHOUSE = "warehouse", "Warehouse"
         OTHER = "other", "Other"
+
+    class BathroomType(models.TextChoices):
+        SHARED = "shared", "Shared bathroom"
+        PRIVATE = "private", "Private bathroom"
 
     class Occupancy(models.TextChoices):
         VACANT = "vacant", "Vacant"
@@ -127,6 +133,7 @@ class Unit(TenantModel):
     floor = models.CharField(max_length=20, blank=True)
     bedrooms = models.PositiveSmallIntegerField(null=True, blank=True)
     bathrooms = models.PositiveSmallIntegerField(null=True, blank=True)
+    bathroom_type = models.CharField(max_length=10, choices=BathroomType.choices, blank=True)
     area_sqm = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     rent_amount = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     occupancy_status = models.CharField(
@@ -152,6 +159,15 @@ class Unit(TenantModel):
             raise ValidationError({"rent_amount": "Rent cannot be negative."})
         if self.area_sqm is not None and self.area_sqm <= 0:
             raise ValidationError({"area_sqm": "Area must be more than zero."})
+        if self.unit_type == self.UnitType.SELF_CONTAINED:
+            self.bathroom_type = self.BathroomType.PRIVATE
+        if self.unit_type == self.UnitType.SINGLE_ROOM and self.bathroom_type not in self.BathroomType.values:
+            raise ValidationError({"bathroom_type": "Choose whether the bathroom is shared or private."})
+        if self.unit_type in (self.UnitType.FLAT, self.UnitType.HOUSE):
+            self.bathroom_type = ""
+        elif self.unit_type in (self.UnitType.SINGLE_ROOM, self.UnitType.SELF_CONTAINED, self.UnitType.ROOM):
+            self.bedrooms = 0
+            self.bathrooms = 1 if self.unit_type == self.UnitType.SELF_CONTAINED else None
         if self.property_id:
             _same_company(self, "property", self.property)
             if self.building_id:
