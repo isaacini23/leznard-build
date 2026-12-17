@@ -6,6 +6,8 @@ This guide describes the frontend's reusable-code conventions and the modules in
 
 - `app/`: Next.js routes and route-level composition. Keep page files focused on screen composition and route state.
 - `components/`: reusable visual components. Group feature-specific components in subfolders.
+- `config/`: static product, business-type, navigation, and permission-display configuration.
+- `data/`: prototype/demo fixtures only; never use these as a fallback for live organization API data.
 - `hooks/`: reusable React state and lifecycle behaviour. Custom hooks must follow React hook rules.
 - `lib/`: infrastructure integrations such as the authenticated API client.
 - `services/`: feature-level API operations when a feature needs a dedicated service layer.
