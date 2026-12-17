@@ -16,6 +16,12 @@ export default function AccountingPracticePage() {
   const [organizations, setOrganizations] = useState([]);
   const [firm, setFirm] = useState(null);
   const [invitations, setInvitations] = useState([]);
+  const [team, setTeam] = useState([]);
+  const [teamError, setTeamError] = useState('');
+  const [reviewItems, setReviewItems] = useState([]);
+  const [selectedClient, setSelectedClient] = useState(null);
+  const [clientWorkspace, setClientWorkspace] = useState(null);
+  const [clientLoading, setClientLoading] = useState(false);
   const [permissions, setPermissions] = useState([]);
   const [tab, setTab] = useState('clients');
   const [loading, setLoading] = useState(true);
@@ -43,9 +49,26 @@ export default function AccountingPracticePage() {
       setPermissions(me.permissions || []);
       try {
         const rows = await apiRequest('/accountant-invitations/list/', { organizationId: organization.id });
-        setInvitations(asArray(rows));
+        const invitationRows = asArray(rows);
+        setInvitations(invitationRows);
+        const activeClients = invitationRows.filter((item) => item.accepted_organization_id && item.grant?.status === 'active');
+        const queueResults = await Promise.allSettled(activeClients.map(async (item) => {
+          const payload = await apiRequest('/journals/?status=draft&page_size=100', { organizationId: item.accepted_organization_id });
+          return asArray(payload).map((journal) => ({ ...journal, clientId: item.accepted_organization_id, clientName: item.accepted_organization_name || 'Client organization', clientPermissions: item.grant?.permissions || [] }));
+        }));
+        setReviewItems(queueResults.flatMap((result) => result.status === 'fulfilled' ? result.value : []));
+        try {
+          const members = await apiRequest('/organization-members/', { organizationId: organization.id });
+          setTeam(asArray(members));
+          setTeamError('');
+        } catch (memberError) {
+          setTeam([]);
+          setTeamError(memberError.message || 'Your firm role cannot view team membership.');
+        }
       } catch (err) {
         setInvitations([]);
+        setReviewItems([]);
+        setTeam([]);
         setError(err.message || 'Your firm role cannot view client invitations.');
       }
     } catch (err) {
@@ -137,6 +160,67 @@ export default function AccountingPracticePage() {
     }
   };
 
+  const openClientWorkspace = async (client) => {
+    if (!client?.accepted_organization_id || client.grant?.status !== 'active') return;
+    setSelectedClient(client);
+    setClientWorkspace(null);
+    setClientLoading(true);
+    setError('');
+    setTab('client');
+    try {
+      const organizationId = client.accepted_organization_id;
+      const me = await apiRequest('/me/', { organizationId });
+      const granted = me.permissions || [];
+      const can = (code) => granted.includes('*') || granted.includes(code);
+      const today = new Date().toISOString().slice(0, 10);
+      const yearStart = `${today.slice(0, 4)}-01-01`;
+      const requests = await Promise.allSettled([
+        can('accounting.account.view') ? apiRequest('/accounts/?active=true', { organizationId }) : Promise.resolve([]),
+        can('accounting.journal.view') ? apiRequest('/journals/?page_size=100', { organizationId }) : Promise.resolve([]),
+        can('reports.report.view') ? apiRequest(`/reports/trial-balance/?as_of=${today}`, { organizationId }) : Promise.resolve(null),
+        can('reports.report.view') ? apiRequest(`/reports/balance-sheet/?as_of=${today}`, { organizationId }) : Promise.resolve(null),
+        can('reports.report.view') ? apiRequest(`/reports/income-statement/?start=${yearStart}&end=${today}`, { organizationId }) : Promise.resolve(null),
+        can('reports.report.view') ? apiRequest(`/reports/cash-flow/?start=${yearStart}&end=${today}`, { organizationId }) : Promise.resolve(null),
+        can('accounting.ledger.view') ? apiRequest(`/reports/account-balances/?as_of=${today}`, { organizationId }) : Promise.resolve(null),
+        can('reports.report.view') ? apiRequest(`/reports/retained-earnings/?as_of=${today}`, { organizationId }) : Promise.resolve(null)
+      ]);
+      const valueAt = (index, fallback = null) => requests[index].status === 'fulfilled' ? requests[index].value : fallback;
+      const errors = requests.map((result, index) => result.status === 'rejected' ? ({ index, message: result.reason?.message || 'Request failed' }) : null).filter(Boolean);
+      setClientWorkspace({
+        permissions: granted,
+        accounts: asArray(valueAt(0, [])),
+        journals: asArray(valueAt(1, [])),
+        trialBalance: valueAt(2),
+        balanceSheet: valueAt(3),
+        incomeStatement: valueAt(4),
+        cashFlow: valueAt(5),
+        accountBalances: valueAt(6),
+        retainedEarnings: valueAt(7),
+        errors
+      });
+    } catch (err) {
+      setError(err.message || 'Unable to open this client accounting workspace.');
+    } finally {
+      setClientLoading(false);
+    }
+  };
+
+  const postClientJournal = async (journal) => {
+    if (!selectedClient || !clientWorkspace?.permissions?.includes('accounting.journal.post') && !clientWorkspace?.permissions?.includes('*')) return;
+    setBusy(true);
+    setError('');
+    try {
+      await apiRequest(`/journals/${journal.id}/post/`, { method: 'POST', organizationId: selectedClient.accepted_organization_id });
+      await openClientWorkspace(selectedClient);
+      await loadFirm(firm);
+      setNotice(`Journal ${journal.reference || journal.id} was posted in ${selectedClient.accepted_organization_name}.`);
+    } catch (err) {
+      setError(err.message || 'Unable to post this journal.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const copyToken = async () => {
     try {
       await navigator.clipboard.writeText(newToken);
@@ -151,6 +235,7 @@ export default function AccountingPracticePage() {
     { id: 'invitations', label: 'Invitations & access', icon: Mail },
     { id: 'queue', label: 'Review queue', icon: Activity },
     { id: 'team', label: 'Practice team', icon: Users },
+    { id: 'client', label: 'Client accounting', icon: FileText },
   ];
 
   return <main className="min-h-screen bg-[#f7f7fb] text-slate-900">
@@ -199,7 +284,7 @@ export default function AccountingPracticePage() {
           {!accepted.length ? <div className="p-5"><Empty title="No accepted client relationships yet" description="When a client owner accepts an invitation and grants access, that company will appear here." /></div> :
           <div className="divide-y divide-slate-100">{accepted.map((item) => <div key={item.id} className="flex flex-col justify-between gap-3 p-5 sm:flex-row sm:items-center">
             <div><p className="font-semibold">{item.accepted_organization_name || 'Client organization'}</p><p className="mt-1 text-xs capitalize text-slate-500">{pretty(item.accepted_organization_business_type)} · {item.email}</p><p className="mt-2 text-xs text-slate-500">Accepted {date(item.accepted_at)}</p></div>
-            <div className="flex flex-wrap items-center gap-2"><StatePill value={item.grant?.status || item.status} /><span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs text-slate-600">{item.grant?.permissions?.length || 0} approved permissions</span></div>
+            <div className="flex flex-wrap items-center gap-2"><StatePill value={item.grant?.status || item.status} /><span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs text-slate-600">{item.grant?.permissions?.length || 0} approved permissions</span>{item.grant?.status === 'active' && <button onClick={() => openClientWorkspace(item)} className="rounded-lg bg-violet-700 px-3 py-2 text-xs font-semibold text-white">Open client workspace</button>}</div>
           </div>)}</div>}
         </section>}
 
@@ -210,8 +295,29 @@ export default function AccountingPracticePage() {
           <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-5 py-3">Client email</th><th className="px-5 py-3">Status</th><th className="px-5 py-3">Expires</th><th className="px-5 py-3">Client organization</th><th className="px-5 py-3">Access grant</th><th className="px-5 py-3"></th></tr></thead><tbody className="divide-y divide-slate-100">{invitations.map((item)=><tr key={item.id}><td className="px-5 py-3 font-medium">{item.email}</td><td className="px-5 py-3"><StatePill value={item.status}/></td><td className="px-5 py-3 whitespace-nowrap">{date(item.expires_at)}</td><td className="px-5 py-3">{item.accepted_organization_name || '—'}</td><td className="px-5 py-3">{item.grant ? <StatePill value={item.grant.status}/> : '—'}</td><td className="px-5 py-3">{item.status === 'pending' && canInvite && <button disabled={busy} onClick={()=>revokeInvitation(item)} className="text-xs font-semibold text-rose-700 hover:underline">Revoke</button>}</td></tr>)}</tbody></table></div>}
         </section>}
 
-        {(tab === 'queue' || tab === 'team') && <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="flex items-start gap-3"><Activity className="mt-0.5 text-violet-700" size={20}/><div><h2 className="font-semibold">{tab === 'queue' ? 'Review & reconciliation queue' : 'Practice team & assignments'}</h2><p className="mt-2 text-sm leading-6 text-slate-600">{tab === 'queue' ? 'The current backend does not yet expose a firm-level review queue across client organizations. No sample tasks or financial figures are shown here.' : 'Staff membership, client assignment and workload endpoints are not yet available for the practice workspace. This section will become active when those APIs are implemented.'}</p><span className="mt-3 inline-flex rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">Backend integration planned</span></div></div>
+        {tab === 'queue' && <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="border-b border-slate-100 p-5"><h2 className="font-semibold">Draft journal review queue</h2><p className="mt-1 text-sm text-slate-500">Draft journals from active, owner-approved client grants only. Each item opens in its client tenant.</p></div>
+          {!reviewItems.length ? <div className="p-5"><Empty title="No draft journals in the accessible client workspaces" description="The queue checks active client grants and the existing journal API. Access-denied clients are not exposed." /></div> :
+          <div className="divide-y divide-slate-100">{reviewItems.map((item) => <div key={item.clientId + item.id} className="flex flex-col justify-between gap-3 p-5 sm:flex-row sm:items-center"><div><p className="font-semibold">{item.clientName}</p><p className="mt-1 text-sm text-slate-700">{item.description || 'Journal entry'} · {item.reference || item.id}</p><p className="mt-1 text-xs text-slate-500">{date(item.entry_date)} · {item.currency || ''} · {item.status}</p></div><button onClick={() => openClientWorkspace(invitations.find((invite) => invite.accepted_organization_id === item.clientId))} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">Review in client workspace</button></div>)}</div>}
+        </section>}
+        {tab === 'team' && <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="border-b border-slate-100 p-5"><h2 className="font-semibold">Practice team</h2><p className="mt-1 text-sm text-slate-500">Firm members and their current role assignments.</p></div>
+          {teamError && <p className="m-5 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{teamError}</p>}
+          {!team.length ? <div className="p-5"><Empty title="No team members available" description="Membership is shown only when your firm role is allowed to manage or view member administration." /></div> :
+          <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-5 py-3">Team member</th><th className="px-5 py-3">Role</th><th className="px-5 py-3">Membership</th></tr></thead><tbody className="divide-y divide-slate-100">{team.map((member) => <tr key={member.id}><td className="px-5 py-3"><p className="font-medium">{member.full_name || member.email}</p><p className="text-xs text-slate-500">{member.email}</p></td><td className="px-5 py-3">{member.role_name || member.role?.name || 'Unassigned'}</td><td className="px-5 py-3"><StatePill value={member.status || 'active'}/></td></tr>)}</tbody></table></div>}
+          <p className="border-t border-slate-100 p-4 text-xs text-slate-500">Client-to-staff assignments are not stored by the current backend. This view intentionally does not invent assignments or let firm staff administer client-company roles.</p>
+        </section>}
+        {tab === 'client' && <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5"><div><h2 className="font-semibold">{selectedClient?.accepted_organization_name || 'Client accounting workspace'}</h2><p className="mt-1 text-xs text-slate-500">Client tenant · requests are made using the approved organization context.</p></div><button onClick={() => { setSelectedClient(null); setClientWorkspace(null); setTab('clients'); }} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">Back to clients</button></div>
+          {clientLoading ? <div className="p-8 text-center text-sm text-slate-500">Loading client accounting records…</div> : !clientWorkspace ? <div className="p-5"><Empty title="Client workspace not loaded" description="Check that the grant is active and the approved permission scope includes the requested accounting modules." /></div> :
+          <div className="space-y-5 p-5">
+            <div className="grid gap-3 sm:grid-cols-3"><div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Chart of accounts</p><p className="mt-1 text-2xl font-semibold">{clientWorkspace.accounts.length}</p></div><div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Journal entries</p><p className="mt-1 text-2xl font-semibold">{clientWorkspace.journals.length}</p></div><div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Trial balance</p><p className="mt-1 text-sm font-semibold">{clientWorkspace.trialBalance ? 'Available' : 'Not granted'}</p></div></div>
+            <div><h3 className="mb-2 font-semibold">Chart of accounts</h3><div className="overflow-x-auto rounded-xl border border-slate-200"><table className="w-full min-w-[520px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Code</th><th className="px-4 py-3">Account</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Category</th></tr></thead><tbody className="divide-y divide-slate-100">{clientWorkspace.accounts.map((account)=><tr key={account.id}><td className="px-4 py-3">{account.code}</td><td className="px-4 py-3 font-medium">{account.name}</td><td className="px-4 py-3">{account.account_type}</td><td className="px-4 py-3">{account.category}</td></tr>)}</tbody></table></div></div>
+            <div><h3 className="mb-2 font-semibold">Journal register</h3><div className="overflow-x-auto rounded-xl border border-slate-200"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Date</th><th className="px-4 py-3">Reference</th><th className="px-4 py-3">Description</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Action</th></tr></thead><tbody className="divide-y divide-slate-100">{clientWorkspace.journals.map((journal)=><tr key={journal.id}><td className="px-4 py-3 whitespace-nowrap">{date(journal.entry_date)}</td><td className="px-4 py-3">{journal.reference || '—'}</td><td className="px-4 py-3">{journal.description}</td><td className="px-4 py-3"><StatePill value={journal.status}/></td><td className="px-4 py-3">{journal.status === 'draft' && (clientWorkspace.permissions.includes('*') || clientWorkspace.permissions.includes('accounting.journal.post')) ? <button disabled={busy} onClick={()=>postClientJournal(journal)} className="text-xs font-semibold text-violet-700 hover:underline">Post journal</button> : '—'}</td></tr>)}</tbody></table></div></div>
+            <div className="grid gap-4 lg:grid-cols-2"><div><h3 className="mb-2 font-semibold">Trial balance</h3><pre className="max-h-72 overflow-auto rounded-xl bg-slate-950 p-4 text-xs text-slate-100">{JSON.stringify(clientWorkspace.trialBalance, null, 2)}</pre></div><div><h3 className="mb-2 font-semibold">Balance sheet</h3><pre className="max-h-72 overflow-auto rounded-xl bg-slate-950 p-4 text-xs text-slate-100">{JSON.stringify(clientWorkspace.balanceSheet, null, 2)}</pre></div><div><h3 className="mb-2 font-semibold">Income statement (year to date)</h3><pre className="max-h-72 overflow-auto rounded-xl bg-slate-950 p-4 text-xs text-slate-100">{JSON.stringify(clientWorkspace.incomeStatement, null, 2)}</pre></div><div><h3 className="mb-2 font-semibold">Cash flow statement (year to date)</h3><pre className="max-h-72 overflow-auto rounded-xl bg-slate-950 p-4 text-xs text-slate-100">{JSON.stringify(clientWorkspace.cashFlow, null, 2)}</pre></div><div><h3 className="mb-2 font-semibold">Retained earnings</h3><pre className="max-h-72 overflow-auto rounded-xl bg-slate-950 p-4 text-xs text-slate-100">{JSON.stringify(clientWorkspace.retainedEarnings, null, 2)}</pre></div><div><h3 className="mb-2 font-semibold">Account balances</h3><pre className="max-h-72 overflow-auto rounded-xl bg-slate-950 p-4 text-xs text-slate-100">{JSON.stringify(clientWorkspace.accountBalances, null, 2)}</pre></div></div>
+            {clientWorkspace.errors?.length > 0 && <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800">Some client accounting data could not be loaded: {clientWorkspace.errors.map((item) => item.message).join('; ')}</div>}
+            <p className="text-xs text-slate-500">All data above is fetched from the selected client organisation. Posting remains subject to the client's live grant and backend permissions.</p>
+          </div>}
         </section>}
       </>}
     </div>
