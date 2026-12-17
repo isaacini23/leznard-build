@@ -4,6 +4,7 @@ import { StatusBadge, formatCurrency } from '../shared/financial-visuals';
 
 export default function InventoryOperationsView({ isPracticeWorkspace, currentTenant, activeNav }) {
   return (
+    <>
           {!isPracticeWorkspace &&
             currentTenant.type === 'general' &&
             activeNav === 'inventory_trade' && (
@@ -48,5 +49,6 @@ export default function InventoryOperationsView({ isPracticeWorkspace, currentTe
             )}
 
 
+    </>
   );
 }
