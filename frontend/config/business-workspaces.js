@@ -2,7 +2,7 @@
 // These maps control UI composition; they do not replace backend authorization.
 
 export const BUSINESS_TYPE_LABELS = { real_estate: 'Real Estate & Property Management', construction: 'Construction & Civil Engineering', general_business: 'General Business & Trading', logistics: 'Logistics & Transportation', accounting_firm: 'Accounting Firm', other: 'Other Business' };
-    const modules = {
+export const BUSINESS_MODULES = {
       real_estate: ['dashboard','properties','tenancies','rent_mgmt','maintenance','invoices_bills','banking','accounting','settings'],
       construction: ['dashboard','projects','boq_wbs','materials_stores','subcontractors','invoices_bills','banking','accounting','settings'],
       general_business: ['dashboard','inventory_trade','invoices_bills','banking','accounting','settings'],
@@ -10,8 +10,7 @@ export const BUSINESS_TYPE_LABELS = { real_estate: 'Real Estate & Property Manag
       accounting_firm: ['dashboard','invoices_bills','banking','accounting','settings'],
       other: ['dashboard','invoices_bills','banking','accounting','settings']
     };
-    const permissions = workspaceSummary?.me?.permissions || [];
-    const modulePermissions = {
+export const MODULE_PERMISSIONS = {
       properties: ['properties.property.view'],
       tenancies: ['properties.lease.view'],
       rent_mgmt: ['properties.lease.view'],
