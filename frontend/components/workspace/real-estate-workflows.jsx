@@ -78,17 +78,21 @@ export default function RealEstateWorkflows({ organizationId, moduleId, title, p
       setLoading(true); setError('');
       try {
         if (!canViewLease) throw new Error('Your role does not have permission to view tenancy records.');
-        const [leaseResult, unitResult, contactResult, accountResult] = await Promise.all([
+        const [leaseResult, unitResult, contactResult, accountResult] = await Promise.allSettled([
           apiRequest('/tenancies/', { organizationId }),
           apiRequest('/units/?available=1', { organizationId }),
           apiRequest('/contacts/?role=tenant&is_active=true', { organizationId }),
-          apiRequest('/accounts/?active=true', { organizationId }).catch(() => [])
+          apiRequest('/accounts/?active=true', { organizationId })
         ]);
         if (!active) return;
-        setTenancies(rowsFrom(leaseResult));
-        setUnits(rowsFrom(unitResult));
-        setContacts(rowsFrom(contactResult));
-        setAccounts((Array.isArray(accountResult) ? accountResult : rowsFrom(accountResult)).filter(a => ['bank','cash'].includes(a.account_type) || a.category === 'income'));
+        if (leaseResult.status === 'rejected') throw leaseResult.reason;
+        setTenancies(rowsFrom(leaseResult.value));
+        setUnits(unitResult.status === 'fulfilled' ? rowsFrom(unitResult.value) : []);
+        setContacts(contactResult.status === 'fulfilled' ? rowsFrom(contactResult.value) : []);
+        const accountRows = accountResult.status === 'fulfilled'
+          ? (Array.isArray(accountResult.value) ? accountResult.value : rowsFrom(accountResult.value))
+          : [];
+        setAccounts(accountRows.filter(a => ['bank','cash'].includes(a.account_type) || a.category === 'income'));
         if (moduleId === 'rent_mgmt') {
           const [owed, dueReminders] = await Promise.all([
             apiRequest('/reports/rent-owed/', { organizationId }),
