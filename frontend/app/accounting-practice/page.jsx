@@ -3,84 +3,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { apiRequest } from '../../lib/api';
+import { PERMISSION_GROUPS, DEFAULT_PERMISSIONS } from '../../config/accounting-practice';
+import { asArray, pretty, date } from '../../utils/accounting-practice';
+import { StatePill, Empty } from '../../components/accounting-practice/practice-ui';
 import {
   Activity, ArrowUpRight, Building2, CalendarClock, CheckCircle2, ChevronDown,
   CircleAlert, Copy, FileText, Loader2, LockKeyhole, Mail, Plus, RefreshCw,
   ShieldCheck, Users, X
 } from 'lucide-react';
-
-const PERMISSION_GROUPS = [
-  { label: 'Accounting & reporting', items: [
-    ['accounting.account.view', 'View chart of accounts'],
-    ['accounting.account.manage', 'Manage chart of accounts'],
-    ['accounting.journal.view', 'View journals'],
-    ['accounting.journal.manage', 'Manage journals'],
-    ['accounting.journal.post', 'Post journal entries'],
-    ['accounting.ledger.view', 'View general ledger'],
-    ['accounting.period.close', 'Close accounting periods'],
-    ['reports.report.view', 'View financial reports'],
-  ]},
-  { label: 'Sales, purchases & payments', items: [
-    ['sales.invoice.view', 'View sales invoices'],
-    ['sales.invoice.manage', 'Manage sales invoices'],
-    ['sales.invoice.post', 'Post sales invoices'],
-    ['purchases.bill.view', 'View purchase bills'],
-    ['purchases.bill.manage', 'Manage purchase bills'],
-    ['purchases.bill.post', 'Post purchase bills'],
-    ['payments.payment.view', 'View payments'],
-    ['payments.payment.manage', 'Manage payments'],
-    ['payments.payment.post', 'Post payments'],
-  ]},
-  { label: 'Banking', items: [
-    ['banking.account.view', 'View bank accounts'],
-    ['banking.account.manage', 'Manage bank accounts'],
-    ['banking.transfer.manage', 'Manage transfers'],
-    ['banking.statement.import', 'Import bank statements'],
-    ['banking.reconciliation.view', 'View reconciliations'],
-    ['banking.reconciliation.manage', 'Manage reconciliations'],
-  ]},
-  { label: 'Property & construction', items: [
-    ['properties.property.view', 'View properties'],
-    ['properties.lease.view', 'View leases and tenancies'],
-    ['properties.document.view', 'View property documents'],
-    ['properties.profitability.view', 'View property profitability'],
-    ['properties.maintenance.view', 'View maintenance records'],
-    ['construction.project.view', 'View construction projects'],
-    ['construction.project.manage', 'Manage construction projects'],
-    ['construction.site.view', 'View site records'],
-    ['construction.diary.view', 'View site diaries'],
-  ]},
-  { label: 'Contacts & inventory', items: [
-    ['contacts.contact.view', 'View contacts'],
-    ['contacts.contact.manage', 'Manage contacts'],
-    ['inventory.item.view', 'View inventory items'],
-    ['inventory.stock.view', 'View stock levels'],
-  ]},
-];
-
-const DEFAULT_PERMISSIONS = [
-  'accounting.account.view', 'accounting.journal.view', 'accounting.ledger.view',
-  'reports.report.view', 'contacts.contact.view', 'sales.invoice.view',
-  'purchases.bill.view', 'payments.payment.view', 'banking.account.view'
-];
-
-const asArray = (value) => Array.isArray(value) ? value : value?.results || [];
-const pretty = (value) => String(value || 'unknown').replaceAll('_', ' ');
-const date = (value) => value ? new Date(value).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
-
-function StatePill({ value }) {
-  const good = ['active', 'accepted'].includes(value);
-  const bad = ['revoked', 'expired', 'declined'].includes(value);
-  return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${good ? 'bg-emerald-50 text-emerald-700' : bad ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'}`}>{pretty(value)}</span>;
-}
-
-function Empty({ title, description }) {
-  return <div className="rounded-xl border border-dashed border-slate-300 px-5 py-10 text-center">
-    <FileText className="mx-auto text-slate-400" size={24} />
-    <p className="mt-3 text-sm font-semibold text-slate-800">{title}</p>
-    <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">{description}</p>
-  </div>;
-}
 
 export default function AccountingPracticePage() {
   const [organizations, setOrganizations] = useState([]);
