@@ -4,7 +4,7 @@ import { apiRequest } from '../lib/api';
 import { formatCurrency, StatusBadge, FinancialBarChart } from '../components/shared/financial-visuals';
 import { useToast } from '../hooks/use-toast';
 import { INITIAL_TENANTS, ACCOUNTING_FIRM_PRACTICE } from '../data/demo-workspaces';
-import { MODULE_DEFINITIONS, PRACTICE_NAV } from '../config/workspace-navigation';
+import { MODULE_DEFINITIONS } from '../config/workspace-navigation';
 import { BUSINESS_TYPE_LABELS, BUSINESS_MODULES, MODULE_PERMISSIONS, WORKSPACE_METRIC_DEFINITIONS } from '../config/business-workspaces';
 import { useWorkspaceNavigation } from '../hooks/use-workspace-navigation';
 import { countApiRecords } from '../utils/api-data';
