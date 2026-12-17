@@ -134,3 +134,34 @@ def test_properties_and_units_are_never_deleted_only_deactivated():
     sold = call(client, "patch", f"/api/v1/properties/{prop['id']}/", org, {"status": "sold"})
     assert sold.status_code == 200 and sold.json()["status"] == "sold"
     assert call(client, "get", f"/api/v1/units/{unit['id']}/", org).status_code == 200  # history kept
+
+
+def test_nigerian_rental_unit_types_and_bathroom_arrangements():
+    client, org = register()
+    prop = make_property(client, org).json()
+    url = f"/api/v1/properties/{prop['id']}/units/"
+
+    single = call(client, "post", url, org, {
+        "label": "Room 1", "unit_type": "single_room", "bathroom_type": "shared",
+    })
+    assert single.status_code == 201, single.content
+    assert single.json()["bathroom_type"] == "shared"
+
+    self_contained = call(client, "post", url, org, {
+        "label": "Room 2", "unit_type": "self_contained",
+    })
+    assert self_contained.status_code == 201, self_contained.content
+    assert self_contained.json()["bathroom_type"] == "private"
+
+    flat = call(client, "post", url, org, {
+        "label": "Flat 1", "unit_type": "flat", "bedrooms": 3, "bathrooms": 4,
+    })
+    assert flat.status_code == 201, flat.content
+    assert flat.json()["bedrooms"] == 3
+    assert flat.json()["bathrooms"] == 4
+    assert flat.json()["bathroom_type"] == ""
+
+    missing_arrangement = call(client, "post", url, org, {
+        "label": "Room 3", "unit_type": "single_room",
+    })
+    assert missing_arrangement.status_code == 400
