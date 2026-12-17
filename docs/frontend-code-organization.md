@@ -60,9 +60,11 @@ const { toastMessage, triggerToast } = useToast();
 7. Update this catalogue whenever a shared export is added, moved, renamed, or removed.
 8. Do not extract stateful page callbacks unless their dependencies and ownership are explicit; avoid moving closures that depend on page-local state into generic modules.
 
-## Remaining refactoring candidates
+## Route-level ownership after the refactor
 
-The main dashboard still contains legacy prototype/demo workspace data, workspace navigation definitions, authentication/organisation orchestration, dashboard composition, and several large operational UI sections. These should be split in feature-sized follow-up changes after mapping their dependencies and existing tests. Live API data and permission checks must remain authoritative; prototype sample records must never replace empty or failed live API responses.
+The main `app/page.jsx` remains the owner of route-level React state and coordinates the workspace shell. Authentication restoration, demo workspace actions, authentication screens, and the major practice/business workspace views now live in dedicated hooks, services, and feature components. The remaining route-level code is intentionally limited to state ownership, navigation shell composition, the keyboard shortcut lifecycle, and the connected-workspace shell. Avoid moving state setters into unrelated utilities or creating duplicate state stores.
+
+Live API data and backend permissions remain authoritative. Prototype sample records must never replace empty or failed live API responses.
 
 
 ## Demo workspace data and navigation (second extraction)
@@ -221,3 +223,34 @@ All of these are moves of existing constants, helpers and presentation component
 | `OrganizationPortalScreen(props)` | Renders the organization picker and retains the existing sign-out and organization-selection behavior. |
 
 Both components receive state and callbacks from the route. They do not create a second authentication or organization state store.
+
+
+## Workspace view component extraction (sixth extraction)
+
+### `components/accounting-practice/workspace-view.jsx`
+
+| Export | Purpose |
+|---|---|
+| `AccountingPracticeWorkspaceView(props)` | Renders the existing prototype accounting-firm practice dashboard, client directory, review queue, invitations, staff assignments and governance panel. Receives the existing practice data, filters and event handlers from the route. |
+
+### `components/workspace/company-dashboard-overview.jsx`
+
+| Export | Purpose |
+|---|---|
+| `CompanyDashboardOverview(props)` | Renders the existing company dashboard overview, KPI cards, financial chart, industry widget and recent document summary. |
+
+### Industry-specific operational views
+
+| Module / export | Purpose |
+|---|---|
+| `workspace/real-estate-operations-view.jsx` — `RealEstateOperationsView(props)` | Existing property, unit, tenancy and maintenance demo screens. |
+| `workspace/construction-operations-view.jsx` — `ConstructionOperationsView(props)` | Existing construction project, WBS/BOQ, site materials and subcontractor demo screens. |
+| `workspace/inventory-operations-view.jsx` — `InventoryOperationsView(props)` | Existing general-business inventory catalogue screen. |
+| `workspace/company-operations-views.jsx` — `CompanyOperationsViews(props)` | Existing invoices/bills, banking/reconciliation, accounting statements and company settings screens. |
+| `workspace/workspace-modals.jsx` — `WorkspaceModals(props)` | Existing quick invoice/bill entry modal and global command-search modal. |
+
+These components are presentation extractions. They receive the same state values and callbacks previously referenced inside the route; no API requests, permission rules, data calculations, UI text or styling were intentionally changed.
+
+## Dashboard route size
+
+The main route has been reduced from approximately 3,599 lines before the earlier extraction work to approximately 810 lines after the current component and orchestration extractions. The remaining route code owns shared state and composes the extracted feature views.
