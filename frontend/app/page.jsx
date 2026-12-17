@@ -5,9 +5,13 @@ import { formatCurrency, StatusBadge, FinancialBarChart } from '../components/sh
 import { useToast } from '../hooks/use-toast';
 import { INITIAL_TENANTS, ACCOUNTING_FIRM_PRACTICE } from '../data/demo-workspaces';
 import { MODULE_DEFINITIONS, PRACTICE_NAV } from '../config/workspace-navigation';
+import { BUSINESS_TYPE_LABELS, BUSINESS_MODULES, MODULE_PERMISSIONS, WORKSPACE_METRIC_DEFINITIONS } from '../config/business-workspaces';
+import { useWorkspaceNavigation } from '../hooks/use-workspace-navigation';
+import { countApiRecords } from '../utils/api-data';
+import { formatCount } from '../utils/formatters';
 import WorkspaceModuleView from '../components/workspace-module-view';
 import Link from 'next/link';
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Building2,
   HardHat,
@@ -308,41 +312,7 @@ export default function App() {
     triggerToast(`Assigned ${newStaffName} to client engagement`);
   };
 
-  // Compute Dynamic Sidebar Items for Active Tenant & Role
-  const sidebarGroups = useMemo(() => {
-    if (isPracticeWorkspace) {
-      const grouped = {};
-      PRACTICE_NAV.forEach((item) => {
-        if (!grouped[item.section]) grouped[item.section] = [];
-        grouped[item.section].push(item);
-      });
-      return grouped;
-    }
-
-    // Login and workspace selection render before a tenant is selected.
-    if (!currentTenant) return {};
-
-    // Filter enabled modules based on business type and active role/accountant permissions
-    let allowedModules = [...currentTenant.enabledModules];
-    if (accountantSession) {
-      // External accountants see Dashboard + Financial & Accounting modules allowed by client owner
-      allowedModules = allowedModules.filter((m) => {
-        if (m === 'dashboard' || m === 'accounting') return true;
-        if (m === 'banking') return accountantSession.permissions.includes('Reconcile Bank Feeds') || accountantSession.permissions.includes('View Financial Reports');
-        if (m === 'invoices_bills') return accountantSession.permissions.includes('Review & Post Journals') || accountantSession.permissions.includes('Audit Project WIP & Journals') || accountantSession.permissions.includes('View Financial Reports');
-        return false;
-      });
-    }
-
-    const grouped = {};
-    allowedModules.forEach((modKey) => {
-      const def = MODULE_DEFINITIONS[modKey];
-      if (!def) return;
-      if (!grouped[def.section]) grouped[def.section] = [];
-      grouped[def.section].push(def);
-    });
-    return grouped;
-  }, [isPracticeWorkspace, currentTenant, accountantSession]);
+  const sidebarGroups = useWorkspaceNavigation(isPracticeWorkspace, currentTenant, accountantSession);
 
   // Keyboard shortcut Cmd+K / Ctrl+K for Search
   useEffect(() => {
@@ -366,46 +336,7 @@ export default function App() {
     setLoginError('');
     window.sessionStorage.setItem('leznard:selectedOrganizationId', String(org.id));
 
-    const metricDefinitions = {
-      real_estate: [
-        { key: 'properties', label: 'Properties', path: '/properties/', permission: 'properties.property.view' },
-        { key: 'units', label: 'Units', path: '/units/', permission: 'properties.property.view' },
-        { key: 'tenancies', label: 'Tenancies', path: '/tenancies/', permission: 'properties.lease.view' },
-        { key: 'invoices', label: 'Sales invoices', path: '/sales-invoices/', permission: 'sales.invoice.view' },
-        { key: 'bills', label: 'Purchase bills', path: '/purchase-bills/', permission: 'purchases.bill.view' },
-        { key: 'bankAccounts', label: 'Bank accounts', path: '/bank-accounts/', permission: 'banking.account.view' }
-      ],
-      construction: [
-        { key: 'projects', label: 'Projects', path: '/projects/', permission: 'construction.project.view' },
-        { key: 'invoices', label: 'Sales invoices', path: '/sales-invoices/', permission: 'sales.invoice.view' },
-        { key: 'bills', label: 'Purchase bills', path: '/purchase-bills/', permission: 'purchases.bill.view' },
-        { key: 'bankAccounts', label: 'Bank accounts', path: '/bank-accounts/', permission: 'banking.account.view' }
-      ],
-      general_business: [
-        { key: 'contacts', label: 'Contacts', path: '/contacts/', permission: 'contacts.contact.view' },
-        { key: 'inventoryItems', label: 'Inventory items', path: '/inventory/items/', permission: 'inventory.item.view' },
-        { key: 'stockBalances', label: 'Stock balances', path: '/inventory/stock-balances/', permission: 'inventory.stock.view' },
-        { key: 'invoices', label: 'Sales invoices', path: '/sales-invoices/', permission: 'sales.invoice.view' },
-        { key: 'bills', label: 'Purchase bills', path: '/purchase-bills/', permission: 'purchases.bill.view' },
-        { key: 'bankAccounts', label: 'Bank accounts', path: '/bank-accounts/', permission: 'banking.account.view' }
-      ],
-      logistics: [
-        { key: 'contacts', label: 'Contacts', path: '/contacts/', permission: 'contacts.contact.view' },
-        { key: 'inventoryItems', label: 'Inventory items', path: '/inventory/items/', permission: 'inventory.item.view' },
-        { key: 'stockBalances', label: 'Stock balances', path: '/inventory/stock-balances/', permission: 'inventory.stock.view' },
-        { key: 'invoices', label: 'Sales invoices', path: '/sales-invoices/', permission: 'sales.invoice.view' },
-        { key: 'bills', label: 'Purchase bills', path: '/purchase-bills/', permission: 'purchases.bill.view' },
-        { key: 'bankAccounts', label: 'Bank accounts', path: '/bank-accounts/', permission: 'banking.account.view' }
-      ],
-      accounting_firm: [
-        { key: 'clientInvitations', label: 'Client invitations', path: '/accountant-invitations/list/', permission: 'access.user.invite' }
-      ],
-      other: [
-        { key: 'invoices', label: 'Sales invoices', path: '/sales-invoices/', permission: 'sales.invoice.view' },
-        { key: 'bills', label: 'Purchase bills', path: '/purchase-bills/', permission: 'purchases.bill.view' },
-        { key: 'bankAccounts', label: 'Bank accounts', path: '/bank-accounts/', permission: 'banking.account.view' }
-      ]
-    };
+
 
     try {
       const me = await apiRequest('/me/', { organizationId: org.id });
@@ -421,16 +352,7 @@ export default function App() {
         ...specs.map((item) => apiRequest(item.path, { organizationId: org.id }))
       ]);
       const profileResult = requests[0];
-      const count = (value) => {
-        if (Number.isInteger(value?.count)) return value.count;
-        if (Number.isInteger(value?.total)) return value.total;
-        if (Array.isArray(value)) return value.length;
-        if (Array.isArray(value?.results)) return value.results.length;
-        for (const key of ['items', 'entries', 'accounts', 'records', 'data']) {
-          if (Array.isArray(value?.[key])) return value[key].length;
-        }
-        return value && typeof value === 'object' ? 1 : 0;
-      };
+      ;
       const apiErrors = [];
       const metrics = specs.map((spec, index) => {
         const result = requests[index + 1];
@@ -438,7 +360,7 @@ export default function App() {
           apiErrors.push({ endpoint: spec.path, message: result.reason?.message || 'Request failed' });
           return { key: spec.key, label: spec.label, value: null };
         }
-        return { key: spec.key, label: spec.label, value: count(result.value) };
+        return { key: spec.key, label: spec.label, value: countApiRecords(result.value) };
       });
       if (profileResult.status === 'rejected') {
         apiErrors.push({ endpoint: '/organizations/current/', message: profileResult.reason?.message || 'Request failed' });
@@ -709,33 +631,8 @@ export default function App() {
   if (authScreenMode === 'connected') {
     const metrics = workspaceSummary?.metrics || [];
     const businessType = workspaceSummary?.profile?.business_type || selectedOrganization?.business_type || 'general_business';
-    const labels = { real_estate: 'Real Estate & Property Management', construction: 'Construction & Civil Engineering', general_business: 'General Business & Trading', logistics: 'Logistics & Transportation', accounting_firm: 'Accounting Firm', other: 'Other Business' };
-    const modules = {
-      real_estate: ['dashboard','properties','tenancies','rent_mgmt','maintenance','invoices_bills','banking','accounting','settings'],
-      construction: ['dashboard','projects','boq_wbs','materials_stores','subcontractors','invoices_bills','banking','accounting','settings'],
-      general_business: ['dashboard','inventory_trade','invoices_bills','banking','accounting','settings'],
-      logistics: ['dashboard','inventory_trade','invoices_bills','banking','accounting','settings'],
-      accounting_firm: ['dashboard','invoices_bills','banking','accounting','settings'],
-      other: ['dashboard','invoices_bills','banking','accounting','settings']
-    };
-    const permissions = workspaceSummary?.me?.permissions || [];
-    const modulePermissions = {
-      properties: ['properties.property.view'],
-      tenancies: ['properties.lease.view'],
-      rent_mgmt: ['properties.lease.view'],
-      maintenance: ['properties.maintenance.view'],
-      invoices_bills: ['sales.invoice.view', 'purchases.bill.view'],
-      banking: ['banking.account.view', 'banking.reconciliation.view'],
-      accounting: ['accounting.account.view', 'accounting.journal.view', 'accounting.ledger.view'],
-      projects: ['construction.project.view'],
-      boq_wbs: ['construction.project.view'],
-      materials_stores: ['inventory.item.view', 'inventory.store.view', 'inventory.stock.view'],
-      subcontractors: ['construction.project.view'],
-      inventory_trade: ['inventory.item.view', 'inventory.stock.view'],
-      settings: ['access.role.manage']
-    };
-    const visibleModules = (modules[businessType] || modules.other).filter((key) => {
-      const required = modulePermissions[key];
+    const visibleModules = (BUSINESS_MODULES[businessType] || BUSINESS_MODULES.other).filter((key) => {
+      const required = MODULE_PERMISSIONS[key];
       return !required || permissions.includes('*') || required.some((permission) => permissions.includes(permission));
     });
     const groups = visibleModules.reduce((acc,key) => {
@@ -746,7 +643,7 @@ export default function App() {
     const activeModule = Object.values(groups).flat().find(item => item.id === activeNav);
     const profile = workspaceSummary?.profile || {};
     const orgName = selectedOrganization?.name || profile.name || 'Organization workspace';
-    const countText = value => value == null ? '—' : value.toLocaleString();
+    const countText = formatCount;
     const businessIcon = businessType === 'real_estate' ? <Building2 className="w-4 h-4 text-purple-200" /> : businessType === 'construction' ? <HardHat className="w-4 h-4 text-amber-300" /> : businessType === 'accounting_firm' ? <Calculator className="w-4 h-4 text-emerald-300" /> : <Briefcase className="w-4 h-4 text-emerald-300" />;
 
     return (
@@ -761,7 +658,7 @@ export default function App() {
           <div className="p-3 border-b border-white/10">
             <button onClick={() => { setWorkspaceSummary(null); setAuthScreenMode('portal'); setActiveNav('dashboard'); }} className="w-full border border-white/10 rounded-xl p-2.5 flex items-center gap-2.5 bg-white/[0.07] hover:bg-white/[0.12] text-left">
               <div className="w-8 h-8 rounded-lg border border-purple-400/30 bg-purple-600/40 flex items-center justify-center shrink-0">{businessIcon}</div>
-              {!sidebarCollapsed && <div className="min-w-0 flex-1"><div className="text-xs font-semibold text-white truncate">{orgName}</div><div className="text-[11px] text-purple-300/80 truncate">{labels[businessType] || labels.other}</div></div>}
+              {!sidebarCollapsed && <div className="min-w-0 flex-1"><div className="text-xs font-semibold text-white truncate">{orgName}</div><div className="text-[11px] text-purple-300/80 truncate">{BUSINESS_TYPE_LABELS[businessType] || BUSINESS_TYPE_LABELS.other}</div></div>}
               {!sidebarCollapsed && <ChevronDown className="w-4 h-4 text-purple-300" />}
             </button>
           </div>
