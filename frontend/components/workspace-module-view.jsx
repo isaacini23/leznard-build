@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Database, RefreshCw } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import PropertyManagementView from './property-management-view';
+import RealEstateWorkflows from './workspace/real-estate-workflows';
+import PropertyPerformanceView from './workspace/property-performance-view';
 import { rowsFrom, countFrom, labelFor, cellText } from '../utils/workspace-module';
 
 const MODULE_ENDPOINTS = {
@@ -140,7 +142,15 @@ function DataSection({ section, onNavigate }) {
 
 export default function WorkspaceModuleView({ organizationId, moduleId, title, permissions = [] }) {
   if (moduleId === 'properties') {
-    return <PropertyManagementView organizationId={organizationId} title={title} permissions={permissions} />;
+    return (
+      <div className="space-y-6">
+        <PropertyManagementView organizationId={organizationId} title={title} permissions={permissions} />
+        <PropertyPerformanceView organizationId={organizationId} permissions={permissions} />
+      </div>
+    );
+  }
+  if (moduleId === 'tenancies' || moduleId === 'rent_mgmt') {
+    return <RealEstateWorkflows organizationId={organizationId} moduleId={moduleId} title={title} permissions={permissions} />;
   }
   const [sections, setSections] = useState([]);
   const [loading, setLoading] = useState(true);
