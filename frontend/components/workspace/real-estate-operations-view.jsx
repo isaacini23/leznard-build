@@ -5,6 +5,7 @@ import { StatusBadge, formatCurrency } from '../shared/financial-visuals';
 
 export default function RealEstateOperationsView({ isPracticeWorkspace, currentTenant, activeNav, setQuickModalOpen, selectedPropertyFilter, setSelectedPropertyFilter }) {
   return (
+    <>
           {!isPracticeWorkspace &&
             currentTenant.type === 'real_estate' &&
             ['properties', 'tenancies', 'rent_mgmt', 'maintenance'].includes(activeNav) && (
@@ -161,5 +162,6 @@ export default function RealEstateOperationsView({ isPracticeWorkspace, currentT
             )}
 
 
+    </>
   );
 }
