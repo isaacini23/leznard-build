@@ -169,14 +169,33 @@ export default function AccountingPracticePage() {
     setTab('client');
     try {
       const organizationId = client.accepted_organization_id;
-      const [me, accounts, journals, trialBalance, balanceSheet] = await Promise.all([
-        apiRequest('/me/', { organizationId }),
-        apiRequest('/accounts/?active=true', { organizationId }),
-        apiRequest('/journals/?page_size=100', { organizationId }),
-        apiRequest('/reports/trial-balance/', { organizationId }),
-        apiRequest(`/reports/balance-sheet/?as_of=${new Date().toISOString().slice(0, 10)}`, { organizationId })
+      const me = await apiRequest('/me/', { organizationId });
+      const granted = me.permissions || [];
+      const can = (code) => granted.includes('*') || granted.includes(code);
+      const today = new Date().toISOString().slice(0, 10);
+      const yearStart = `${today.slice(0, 4)}-01-01`;
+      const requests = await Promise.allSettled([
+        can('accounting.account.view') ? apiRequest('/accounts/?active=true', { organizationId }) : Promise.resolve([]),
+        can('accounting.journal.view') ? apiRequest('/journals/?page_size=100', { organizationId }) : Promise.resolve([]),
+        can('reports.report.view') ? apiRequest(`/reports/trial-balance/?as_of=${today}`, { organizationId }) : Promise.resolve(null),
+        can('reports.report.view') ? apiRequest(`/reports/balance-sheet/?as_of=${today}`, { organizationId }) : Promise.resolve(null),
+        can('reports.report.view') ? apiRequest(`/reports/income-statement/?start=${yearStart}&end=${today}`, { organizationId }) : Promise.resolve(null),
+        can('reports.report.view') ? apiRequest(`/reports/cash-flow/?start=${yearStart}&end=${today}`, { organizationId }) : Promise.resolve(null),
+        can('accounting.ledger.view') ? apiRequest(`/reports/account-balances/?as_of=${today}`, { organizationId }) : Promise.resolve(null)
       ]);
-      setClientWorkspace({ permissions: me.permissions || [], accounts: asArray(accounts), journals: asArray(journals), trialBalance, balanceSheet });
+      const valueAt = (index, fallback = null) => requests[index].status === 'fulfilled' ? requests[index].value : fallback;
+      const errors = requests.map((result, index) => result.status === 'rejected' ? ({ index, message: result.reason?.message || 'Request failed' }) : null).filter(Boolean);
+      setClientWorkspace({
+        permissions: granted,
+        accounts: asArray(valueAt(0, [])),
+        journals: asArray(valueAt(1, [])),
+        trialBalance: valueAt(2),
+        balanceSheet: valueAt(3),
+        incomeStatement: valueAt(4),
+        cashFlow: valueAt(5),
+        accountBalances: valueAt(6),
+        errors
+      });
     } catch (err) {
       setError(err.message || 'Unable to open this client accounting workspace.');
     } finally {
@@ -290,10 +309,11 @@ export default function AccountingPracticePage() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5"><div><h2 className="font-semibold">{selectedClient?.accepted_organization_name || 'Client accounting workspace'}</h2><p className="mt-1 text-xs text-slate-500">Client tenant · requests are made using the approved organization context.</p></div><button onClick={() => { setSelectedClient(null); setClientWorkspace(null); setTab('clients'); }} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">Back to clients</button></div>
           {clientLoading ? <div className="p-8 text-center text-sm text-slate-500">Loading client accounting records…</div> : !clientWorkspace ? <div className="p-5"><Empty title="Client workspace not loaded" description="Check that the grant is active and the approved permission scope includes the requested accounting modules." /></div> :
           <div className="space-y-5 p-5">
-            <div className="grid gap-3 sm:grid-cols-3"><div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Chart of accounts</p><p className="mt-1 text-2xl font-semibold">{clientWorkspace.accounts.length}</p></div><div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Journal entries</p><p className="mt-1 text-2xl font-semibold">{clientWorkspace.journals.length}</p></div><div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Trial balance records</p><p className="mt-1 text-2xl font-semibold">{asArray(clientWorkspace.trialBalance).length}</p></div></div>
+            <div className="grid gap-3 sm:grid-cols-3"><div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Chart of accounts</p><p className="mt-1 text-2xl font-semibold">{clientWorkspace.accounts.length}</p></div><div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Journal entries</p><p className="mt-1 text-2xl font-semibold">{clientWorkspace.journals.length}</p></div><div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-500">Trial balance</p><p className="mt-1 text-sm font-semibold">{clientWorkspace.trialBalance ? 'Available' : 'Not granted'}</p></div></div>
             <div><h3 className="mb-2 font-semibold">Chart of accounts</h3><div className="overflow-x-auto rounded-xl border border-slate-200"><table className="w-full min-w-[520px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Code</th><th className="px-4 py-3">Account</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Category</th></tr></thead><tbody className="divide-y divide-slate-100">{clientWorkspace.accounts.map((account)=><tr key={account.id}><td className="px-4 py-3">{account.code}</td><td className="px-4 py-3 font-medium">{account.name}</td><td className="px-4 py-3">{account.account_type}</td><td className="px-4 py-3">{account.category}</td></tr>)}</tbody></table></div></div>
             <div><h3 className="mb-2 font-semibold">Journal register</h3><div className="overflow-x-auto rounded-xl border border-slate-200"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Date</th><th className="px-4 py-3">Reference</th><th className="px-4 py-3">Description</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Action</th></tr></thead><tbody className="divide-y divide-slate-100">{clientWorkspace.journals.map((journal)=><tr key={journal.id}><td className="px-4 py-3 whitespace-nowrap">{date(journal.entry_date)}</td><td className="px-4 py-3">{journal.reference || '—'}</td><td className="px-4 py-3">{journal.description}</td><td className="px-4 py-3"><StatePill value={journal.status}/></td><td className="px-4 py-3">{journal.status === 'draft' && (clientWorkspace.permissions.includes('*') || clientWorkspace.permissions.includes('accounting.journal.post')) ? <button disabled={busy} onClick={()=>postClientJournal(journal)} className="text-xs font-semibold text-violet-700 hover:underline">Post journal</button> : '—'}</td></tr>)}</tbody></table></div></div>
-            <div><h3 className="mb-2 font-semibold">Balance sheet snapshot</h3><pre className="max-h-72 overflow-auto rounded-xl bg-slate-950 p-4 text-xs text-slate-100">{JSON.stringify(clientWorkspace.balanceSheet, null, 2)}</pre></div>
+            <div className="grid gap-4 lg:grid-cols-2"><div><h3 className="mb-2 font-semibold">Trial balance</h3><pre className="max-h-72 overflow-auto rounded-xl bg-slate-950 p-4 text-xs text-slate-100">{JSON.stringify(clientWorkspace.trialBalance, null, 2)}</pre></div><div><h3 className="mb-2 font-semibold">Balance sheet</h3><pre className="max-h-72 overflow-auto rounded-xl bg-slate-950 p-4 text-xs text-slate-100">{JSON.stringify(clientWorkspace.balanceSheet, null, 2)}</pre></div><div><h3 className="mb-2 font-semibold">Income statement (year to date)</h3><pre className="max-h-72 overflow-auto rounded-xl bg-slate-950 p-4 text-xs text-slate-100">{JSON.stringify(clientWorkspace.incomeStatement, null, 2)}</pre></div><div><h3 className="mb-2 font-semibold">Cash flow statement (year to date)</h3><pre className="max-h-72 overflow-auto rounded-xl bg-slate-950 p-4 text-xs text-slate-100">{JSON.stringify(clientWorkspace.cashFlow, null, 2)}</pre></div></div>
+            {clientWorkspace.errors?.length > 0 && <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800">Some client accounting data could not be loaded: {clientWorkspace.errors.map((item) => item.message).join('; ')}</div>}
             <p className="text-xs text-slate-500">All data above is fetched from the selected client organisation. Posting remains subject to the client's live grant and backend permissions.</p>
           </div>}
         </section>}
