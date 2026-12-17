@@ -32,7 +32,7 @@ export default function PropertyPerformanceView({ organizationId, permissions = 
       })
       .catch(err => { if (active) setError(err.message || 'Unable to load properties.'); });
     return () => { active = false; };
-  }, [organizationId, canView]);
+  }, [organizationId, canView, propertyId]);
 
   useEffect(() => {
     if (!organizationId || !canView || !propertyId || !start || !end) return;
