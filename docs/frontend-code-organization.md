@@ -63,3 +63,24 @@ const { toastMessage, triggerToast } = useToast();
 ## Remaining refactoring candidates
 
 The main dashboard still contains legacy prototype/demo workspace data, workspace navigation definitions, authentication/organisation orchestration, dashboard composition, and several large operational UI sections. These should be split in feature-sized follow-up changes after mapping their dependencies and existing tests. Live API data and permission checks must remain authoritative; prototype sample records must never replace empty or failed live API responses.
+
+
+## Demo workspace data and navigation (second extraction)
+
+### `data/demo-workspaces.js`
+
+| Export | Purpose |
+|---|---|
+| `INITIAL_TENANTS` | Static prototype fixtures for the property, construction and trading demo workspaces. Used only to initialise the dashboard's demonstration workspace state. |
+| `ACCOUNTING_FIRM_PRACTICE` | Static prototype fixture for the isolated accounting-firm practice workspace, including client, review-queue, invitation and staff examples. |
+
+These are demonstration fixtures, not a source of truth for authenticated organisations or live API records. Do not use them as a fallback that masks failed or empty API responses.
+
+### `config/workspace-navigation.js`
+
+| Export | Purpose |
+|---|---|
+| `MODULE_DEFINITIONS` | Maps workspace module keys to labels, Lucide icons and sidebar sections. |
+| `PRACTICE_NAV` | Defines the accounting-practice workspace's sidebar entries and grouping. |
+
+The configuration contains presentation metadata only. Access control and module availability remain enforced by the page's existing permission and workspace logic.
