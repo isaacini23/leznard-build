@@ -18,7 +18,7 @@ export function countFrom(value, rows) {
 export function labelFor(key) {
   return String(key)
     .replaceAll('_', ' ')
-    .replace(/\\b\\w/g, (letter) => letter.toUpperCase());
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 export function cellText(value) {
