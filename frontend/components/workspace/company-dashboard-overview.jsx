@@ -8,6 +8,7 @@ export default function CompanyDashboardOverview({
   setActiveNav, dateRange
 }) {
   return (
+    <>
           {!isPracticeWorkspace && activeNav === 'dashboard' && (
             <>
               {/* Welcome & Company Identity Header */}
@@ -270,5 +271,6 @@ export default function CompanyDashboardOverview({
           )}
 
 
+    </>
   );
 }
