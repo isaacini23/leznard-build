@@ -39,7 +39,8 @@ import {
   Lock,
   Building,
   Calendar,
-  ChevronLeft
+  ChevronLeft,
+  X
 } from 'lucide-react';
 
 // ============================================================================
