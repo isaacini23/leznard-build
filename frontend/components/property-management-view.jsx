@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../lib/api';
+import { rows, clean } from '../utils/property-management';
 import { ArrowLeft, Plus, RefreshCw } from 'lucide-react';
 
 const emptyProperty = { name:'', property_type:'residential', tenure:'', address_line:'', city:'', state:'', country:'NG', year_built:'', total_area_sqm:'', status:'active', description:'' };
@@ -9,8 +10,6 @@ const emptyUnit = { label:'', unit_type:'flat', accommodation_type:'flat', bathr
 const input = 'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm';
 const label = 'mb-1 block text-xs font-semibold text-slate-600';
 
-function rows(data) { return Array.isArray(data) ? data : (data && Array.isArray(data.results) ? data.results : []); }
-function clean(data) { return Object.fromEntries(Object.entries(data).filter((entry) => entry[1] !== '' && entry[1] !== null && entry[1] !== undefined)); }
 function InputField({ title, value, onChange, type='text', required=false, options=null }) {
   return <label className="block"><span className={label}>{title}</span>{options ? <select className={input} value={value} onChange={onChange}>{options.map((v) => typeof v === 'string' ? <option key={v} value={v}>{v || 'Not specified'}</option> : <option key={v.value} value={v.value}>{v.label}</option>)}</select> : <input className={input} type={type} value={value ?? ''} onChange={onChange} required={required} />}</label>;
 }

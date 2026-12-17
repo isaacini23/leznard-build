@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Database, RefreshCw } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import PropertyManagementView from './property-management-view';
+import { rowsFrom, countFrom, labelFor, cellText } from '../utils/workspace-module';
 
 const MODULE_ENDPOINTS = {
   properties: [
@@ -70,40 +71,6 @@ const MODULE_DESCRIPTIONS = {
   inventory_trade: 'Inventory items, stock balances and stock movements.',
   settings: 'Organization profile, membership and business-type history. Some records require administrator permissions.',
 };
-
-function rowsFrom(value) {
-  if (Array.isArray(value)) return value;
-  if (!value || typeof value !== 'object') return [];
-  if (Array.isArray(value.results)) return value.results;
-  for (const key of ['items', 'entries', 'accounts', 'records', 'data']) {
-    if (Array.isArray(value[key])) return value[key];
-  }
-  return Object.keys(value).length ? [value] : [];
-}
-
-function countFrom(value, rows) {
-  if (Number.isInteger(value?.count)) return value.count;
-  if (Number.isInteger(value?.total)) return value.total;
-  return rows.length;
-}
-
-function labelFor(key) {
-  return String(key)
-    .replaceAll('_', ' ')
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
-function cellText(value) {
-  if (value === null || value === undefined || value === '') return '—';
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-  if (Array.isArray(value)) return value.length ? value.map(cellText).join(', ') : '—';
-  if (typeof value === 'object') {
-    if (value.name) return String(value.name);
-    if (value.label) return String(value.label);
-    return JSON.stringify(value);
-  }
-  return String(value);
-}
 
 function DataSection({ section, onNavigate }) {
   const rows = section.rows || [];
