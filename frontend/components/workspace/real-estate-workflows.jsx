@@ -159,7 +159,7 @@ export default function RealEstateWorkflows({ organizationId, moduleId, title, p
     setBusy(true); setError('');
     try {
       await apiRequest(`/rent-schedules/${scheduleId}/generate/`, { method: 'POST', body: { post: false }, organizationId });
-      setNotice('Draft rent invoice generated. Review and post it from Sales & Purchases before recording a payment.');
+      setNotice('Draft rent invoice generated. Review it before recording a payment; the rent payment action posts it automatically if it is still a draft.');
       await loadDetail(selected);
     } catch (e) { setError(errorText(e)); }
     finally { setBusy(false); }
