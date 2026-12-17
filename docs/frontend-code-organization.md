@@ -84,3 +84,35 @@ These are demonstration fixtures, not a source of truth for authenticated organi
 | `PRACTICE_NAV` | Defines the accounting-practice workspace's sidebar entries and grouping. |
 
 The configuration contains presentation metadata only. Access control and module availability remain enforced by the page's existing permission and workspace logic.
+
+
+## Business workspace configuration and navigation hook (third extraction)
+
+### `config/business-workspaces.js`
+
+| Export | Purpose |
+|---|---|
+| `BUSINESS_TYPE_LABELS` | Human-readable labels for supported business types. |
+| `BUSINESS_MODULES` | Lists the modules presented for each business type in the authenticated workspace shell. |
+| `MODULE_PERMISSIONS` | Maps modules to the permissions required before they appear in authenticated navigation. |
+| `WORKSPACE_METRIC_DEFINITIONS` | Defines the API endpoint and permission used to load each business-type dashboard metric. |
+
+These are UI configuration maps, not authorization enforcement. Backend permissions remain authoritative; the frontend only hides modules that the current user cannot access.
+
+### `hooks/use-workspace-navigation.js`
+
+| Export | Purpose |
+|---|---|
+| `useWorkspaceNavigation(isPracticeWorkspace, currentTenant, accountantSession)` | Groups the selected demo workspace's sidebar entries and applies the existing accountant-session filtering rules. |
+
+### `utils/api-data.js`
+
+| Export | Purpose |
+|---|---|
+| `countApiRecords(value)` | Extracts a record count from supported paginated or list-shaped API responses, preserving the dashboard's existing fallback behaviour. |
+
+### `utils/formatters.js`
+
+| Export | Purpose |
+|---|---|
+| `formatCount(value)` | Formats a count with the runtime locale and returns an em dash for a missing value. |
