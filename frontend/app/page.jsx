@@ -787,6 +787,7 @@ export default function App() {
       <WorkspaceModals
         quickModalOpen={quickModalOpen}
         isPracticeWorkspace={isPracticeWorkspace}
+        currentTenant={currentTenant}
         setQuickModalOpen={setQuickModalOpen}
         newDocType={newDocType} setNewDocType={setNewDocType}
         newDocParty={newDocParty} setNewDocParty={setNewDocParty}
