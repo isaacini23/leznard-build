@@ -1,9 +1,9 @@
 'use client';
 
-import { Search, X, Plus, FileText } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 
 export default function WorkspaceModals({
-  quickModalOpen, isPracticeWorkspace, setQuickModalOpen,
+  quickModalOpen, isPracticeWorkspace, currentTenant, setQuickModalOpen,
   newDocType, setNewDocType, newDocParty, setNewDocParty,
   newDocAmount, setNewDocAmount, newDocDueDate, setNewDocDueDate,
   handleCreateDocument, searchModalOpen, setSearchModalOpen,
