@@ -630,6 +630,7 @@ export default function App() {
   if (authScreenMode === 'connected') {
     const metrics = workspaceSummary?.metrics || [];
     const businessType = workspaceSummary?.profile?.business_type || selectedOrganization?.business_type || 'general_business';
+    const permissions = workspaceSummary?.me?.permissions || [];
     const visibleModules = (BUSINESS_MODULES[businessType] || BUSINESS_MODULES.other).filter((key) => {
       const required = MODULE_PERMISSIONS[key];
       return !required || permissions.includes('*') || required.some((permission) => permissions.includes(permission));
