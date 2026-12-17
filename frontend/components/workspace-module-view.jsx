@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Database, RefreshCw } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import PropertyManagementView from './property-management-view';
 
 const MODULE_ENDPOINTS = {
   properties: [
@@ -171,6 +172,9 @@ function DataSection({ section, onNavigate }) {
 }
 
 export default function WorkspaceModuleView({ organizationId, moduleId, title, permissions = [] }) {
+  if (moduleId === 'properties') {
+    return <PropertyManagementView organizationId={organizationId} title={title} permissions={permissions} />;
+  }
   const [sections, setSections] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
