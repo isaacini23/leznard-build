@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiRequest } from '../../lib/api';
 import { rowsFrom } from '../../utils/workspace-module';
-import { RefreshCw, Plus, X, CheckCircle2, CalendarClock, Receipt, Wallet } from 'lucide-react';
+import { RefreshCw, Plus, X, Receipt } from 'lucide-react';
 
 const input = 'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm';
 const label = 'mb-1 block text-xs font-semibold text-slate-600';
