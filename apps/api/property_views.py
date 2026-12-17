@@ -117,7 +117,7 @@ class UnitSerializer(serializers.ModelSerializer):
         model = Unit
         fields = [
             "id", "property", "building", "label", "unit_type", "floor", "bedrooms", "bathrooms",
-            "area_sqm", "rent_amount", "occupancy_status", "available_from", "description",
+            "area_sqm", "rent_amount", "bathroom_type", "occupancy_status", "available_from", "description",
         ]
         read_only_fields = ["id", "property"]
 
