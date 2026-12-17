@@ -12,6 +12,8 @@ import { createDemoWorkspaceActions } from '../services/demo-workspace-actions';
 import { countApiRecords } from '../utils/api-data';
 import { formatCount } from '../utils/formatters';
 import WorkspaceModuleView from '../components/workspace-module-view';
+import LoginScreen from '../components/auth/login-screen';
+import OrganizationPortalScreen from '../components/auth/organization-portal-screen';
 import Link from 'next/link';
 import React, { useState, useEffect } from 'react';
 import {
@@ -200,210 +202,25 @@ export default function App() {
   }
 
   if (authScreenMode === 'login') {
-    return (
-      <div className="min-h-screen bg-[#F7F8FA] flex flex-col lg:flex-row font-sans text-slate-900">
-        {/* Left Brand Architectural Panel */}
-        <div className="lg:w-5/12 bg-[#19112B] text-white p-8 lg:p-14 flex flex-col justify-between relative overflow-hidden">
-          <div className="relative z-10">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-purple-600 flex items-center justify-center font-bold text-lg tracking-tight shadow-md">
-                L
-              </div>
-              <span className="text-xl font-bold tracking-wider">LEZNARD</span>
-            </div>
-            <div className="mt-14">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-purple-950/90 text-purple-200 border border-purple-700/50">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                Multi-Tenant Enterprise Cloud
-              </span>
-              <h1 className="text-3xl lg:text-4xl font-semibold tracking-tight mt-5 leading-tight">
-                Financial precision tailored to your industry.
-              </h1>
-              <p className="text-purple-200/80 text-sm mt-4 leading-relaxed max-w-md">
-                Isolated workspaces for Real Estate portfolios, Civil & Building Construction, Commercial Trading, and Chartered Accounting Practices.
-              </p>
-            </div>
-          </div>
-
-          <div className="relative z-10 mt-12 pt-8 border-t border-purple-900/60 space-y-4">
-            <div className="flex items-start gap-3">
-              <div className="w-8 h-8 rounded-lg bg-purple-900/70 flex items-center justify-center shrink-0 mt-0.5">
-                <Lock className="w-4 h-4 text-emerald-400" />
-              </div>
-              <div>
-                <p className="text-sm font-medium text-white">Strict Tenant Ledger Isolation</p>
-                <p className="text-xs text-purple-300/75 mt-0.5">
-                  Each entity maintains its own chart of accounts, permissions, and operational workflows.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Right Login Form */}
-        <div className="flex-1 flex items-center justify-center p-6 sm:p-12">
-          <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 p-8 shadow-xs">
-            <div className="mb-6">
-              <h2 className="text-2xl font-semibold text-slate-900">Sign in to Leznard</h2>
-              <p className="text-sm text-slate-500 mt-1">
-                Enter your credentials to access your authorized organizations.
-              </p>
-            </div>
-
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                setLoginBusy(true);
-                setLoginError('');
-                try {
-                  const result = await apiRequest('/login/', { method: 'POST', body: { email: loginEmail, password: loginPassword } });
-                  setCurrentUser(result.user || null);
-                  setOrganizations(result.organizations || []);
-                  setAuthScreenMode('portal');
-                } catch (error) {
-                  setLoginError(error.message || 'Unable to sign in. Check your credentials and API connection.');
-                } finally {
-                  setLoginBusy(false);
-                }
-              }}
-              className="space-y-4"
-            >
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
-                  Work Email
-                </label>
-                <input
-                  type="email"
-                  value={loginEmail}
-                  onChange={(e) => setLoginEmail(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-purple-600 focus:border-transparent"
-                  required
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600">
-                    Password
-                  </label>
-                  <span className="text-xs text-slate-400">SSO / Passkey (planned)</span>
-                </div>
-                <input
-                  type="password"
-                  value={loginPassword}
-                  onChange={(e) => setLoginPassword(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-purple-600 focus:border-transparent"
-                  required
-                />
-              </div>
-
-              {loginError && <p role="alert" className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">{loginError}</p>}
-              <button
-                type="submit"
-                disabled={loginBusy}
-                className="w-full py-2.5 px-4 bg-purple-700 hover:bg-purple-800 disabled:opacity-60 text-white font-medium text-sm rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs"
-              >
-                {loginBusy ? 'Signing in…' : 'Continue to Workspace Selector'}
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </form>
-
-            <div className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm text-slate-600">
-              <span>New to Leznard? <Link href="/register" className="font-semibold text-purple-700 hover:text-purple-900 hover:underline">Create your account</Link></span>
-              <Link href="/tenant-portal" className="font-semibold text-purple-700 hover:text-purple-900 hover:underline">Tenant portal</Link>
-            </div>
-
-            <div className="mt-6 pt-5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-              <span>Organization-level access controls</span>
-              <span className="text-slate-400">Secure session sign-in</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
+    return <LoginScreen
+      loginEmail={loginEmail} setLoginEmail={setLoginEmail}
+      loginPassword={loginPassword} setLoginPassword={setLoginPassword}
+      loginError={loginError} loginBusy={loginBusy}
+      setLoginBusy={setLoginBusy} setLoginError={setLoginError}
+      setCurrentUser={setCurrentUser} setOrganizations={setOrganizations}
+      setAuthScreenMode={setAuthScreenMode}
+    />;
   }
 
   if (authScreenMode === 'portal') {
-    return (
-      <div className="min-h-screen bg-[#F7F8FA] font-sans text-slate-900 flex flex-col">
-        <header className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-[#19112B] text-white flex items-center justify-center font-bold">
-              L
-            </div>
-            <span className="font-bold tracking-wider text-slate-900">LEZNARD</span>
-            <span className="text-slate-300">|</span>
-            <span className="text-xs font-medium text-slate-500">Organization & Practice Directory</span>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="text-xs text-slate-500">{currentUser?.email || ''}</span>
-            <button
-              onClick={async () => {
-                setLoginError('');
-                try {
-                  await apiRequest('/logout/', { method: 'POST' });
-                  window.sessionStorage.removeItem('leznard:selectedOrganizationId');
-                  setCurrentUser(null);
-                  setOrganizations([]);
-                  setSelectedOrganization(null);
-                  setActiveWorkspaceId(null);
-                  setWorkspaceSummary(null);
-                  setAuthScreenMode('login');
-                } catch (error) {
-                  setLoginError(error.message || 'Sign out failed. Your session is still active.');
-                }
-              }}
-              className="text-xs font-medium text-slate-600 hover:text-slate-900 px-3 py-1.5 rounded-lg border border-slate-200 bg-white cursor-pointer"
-            >
-              Sign Out
-            </button>
-          </div>
-        </header>
-
-        <main className="max-w-5xl w-full mx-auto px-6 py-12">
-          {loginError && <p role="alert" className="mb-5 text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">{loginError}</p>}
-          <div className="mb-8">
-            <h1 className="text-2xl font-semibold text-slate-900">Select a Workspace</h1>
-            <p className="text-sm text-slate-500 mt-1">
-              Operating businesses and Accounting Firm Practices are architecturally separated. Select an isolated workspace below.
-            </p>
-          </div>
-
-          <div className="mb-4 text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Your authorized organizations
-          </div>
-          {organizations.length === 0 ? (
-            <div className="bg-white rounded-xl border border-slate-200 p-8 text-center">
-              <Building2 className="w-8 h-8 text-slate-400 mx-auto mb-3" />
-              <h3 className="font-semibold text-slate-900">No organizations available</h3>
-              <p className="text-sm text-slate-500 mt-1">Your account does not currently have an active organization membership.</p>
-              <Link href="/tenant-portal" className="mt-4 inline-flex rounded-lg bg-purple-700 px-4 py-2 text-xs font-semibold text-white hover:bg-purple-800">Open tenant portal</Link>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {organizations.map((org) => (
-                <button
-                  key={org.id}
-                  type="button"
-                  onClick={() => openOrganizationWorkspace(org)}
-                  className="bg-white rounded-xl border border-slate-200 hover:border-purple-500 p-5 shadow-xs hover:shadow-md transition-all text-left cursor-pointer"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-2 text-[11px] font-medium px-2.5 py-1 rounded-full border bg-purple-50 text-purple-800 border-purple-200">
-                      <Building2 className="w-3.5 h-3.5" /> Organization workspace
-                    </span>
-                    <ArrowUpRight className="w-4 h-4 text-slate-400" />
-                  </div>
-                  <h3 className="text-base font-semibold text-slate-900 mt-4">{org.name}</h3>
-                  <p className="text-xs text-slate-500 mt-1">Open your isolated company workspace</p>
-                  <div className="mt-5 pt-4 border-t border-slate-100 text-xs font-semibold text-purple-700">Open workspace →</div>
-                </button>
-              ))}
-            </div>
-          )}
-        </main>
-      </div>
-    );
+    return <OrganizationPortalScreen
+      loginError={loginError} setLoginError={setLoginError} currentUser={currentUser}
+      setCurrentUser={setCurrentUser} setOrganizations={setOrganizations}
+      setSelectedOrganization={setSelectedOrganization}
+      setActiveWorkspaceId={setActiveWorkspaceId} setWorkspaceSummary={setWorkspaceSummary}
+      setAuthScreenMode={setAuthScreenMode} organizations={organizations}
+      openOrganizationWorkspace={openOrganizationWorkspace}
+    />;
   }
 
   if (authScreenMode === 'connected') {
