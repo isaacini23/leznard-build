@@ -141,3 +141,83 @@ The existing `/me/` and `/organizations/current/` requests, metric endpoint sele
 - This batch is a structural move: existing demo action bodies and organization-session control flow are retained.
 - No backend, database, API endpoint, request payload, permission name, route, or visual design changes are intended.
 - Keep the dashboard as the owner of page state; extracted modules receive the state/setters they need rather than creating competing sources of truth.
+
+
+## Route and feature helper extraction (fifth extraction)
+
+### `config/business-types.js`
+
+| Export | Purpose |
+|---|---|
+| `BUSINESS_TYPES` | Registration options for the supported first-organization business types. |
+
+### `config/accounting-practice.js`
+
+| Export | Purpose |
+|---|---|
+| `PERMISSION_GROUPS` | Grouped permission codes and labels shown in the accounting-firm invitation form. |
+| `DEFAULT_PERMISSIONS` | Existing default permission selection for a new invitation. |
+
+### `utils/accounting-practice.js`
+
+| Export | Purpose |
+|---|---|
+| `asArray(value)` | Normalises list and paginated API response shapes. |
+| `pretty(value)` | Converts underscore-separated values to display text. |
+| `date(value)` | Formats timestamps using the existing en-NG locale and medium date/time options. |
+
+### `components/accounting-practice/practice-ui.jsx`
+
+| Export | Purpose |
+|---|---|
+| `StatePill({ value })` | Displays an invitation/access status using the existing status colours. |
+| `Empty({ title, description })` | Displays the accounting-practice empty-state presentation. |
+
+### `utils/tenant-portal.js`
+
+| Export | Purpose |
+|---|---|
+| `money(value, currency)` | Formats currency using the en-NG locale and the supplied/default NGN currency. |
+| `date(value)` | Formats dates using the existing en-NG date format. |
+| `list(payload)` | Normalises list and paginated renter-portal responses. |
+
+### `components/tenant-portal/portal-ui.jsx`
+
+| Export | Purpose |
+|---|---|
+| `Status({ value })` | Displays renter-portal rent/maintenance status labels. |
+| `Stat({ label, value, detail, icon })` | Displays a renter-portal summary metric card. |
+
+### `utils/property-management.js`
+
+| Export | Purpose |
+|---|---|
+| `rows(data)` | Normalises property/unit list responses. |
+| `clean(data)` | Removes empty form values before existing property/unit API requests. |
+
+### `utils/workspace-module.js`
+
+| Export | Purpose |
+|---|---|
+| `rowsFrom(value)` | Normalises supported workspace-module API response shapes into rows. |
+| `countFrom(value, rows)` | Uses API count/total metadata when present, otherwise the loaded row count. |
+| `labelFor(key)` | Converts API field keys into readable column labels. |
+| `cellText(value)` | Converts supported API values into safe table-cell display text. |
+
+All of these are moves of existing constants, helpers and presentation components. Their callers and API contracts remain unchanged.
+
+## Authentication screen components
+
+### `components/auth/login-screen.jsx`
+
+| Export | Purpose |
+|---|---|
+| `LoginScreen(props)` | Renders the existing login screen and submits the same `/login/` request using the existing API client. |
+
+### `components/auth/organization-portal-screen.jsx`
+
+| Export | Purpose |
+|---|---|
+| `OrganizationPortalScreen(props)` | Renders the organization picker and retains the existing sign-out and organization-selection behavior. |
+
+Both components receive state and callbacks from the route. They do not create a second authentication or organization state store.
