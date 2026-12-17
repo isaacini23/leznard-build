@@ -3,39 +3,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { apiRequest } from '../../lib/api';
+import { money, date, list } from '../../utils/tenant-portal';
+import { Status, Stat } from '../../components/tenant-portal/portal-ui';
 import {
   Building2, CalendarDays, CheckCircle2, Clock3, FileText, Home,
   Loader2, LogOut, Plus, Receipt, ShieldCheck, Wrench, X
 } from 'lucide-react';
-
-const money = (value, currency = 'NGN') => {
-  const amount = Number(value || 0);
-  return new Intl.NumberFormat('en-NG', { style: 'currency', currency: currency || 'NGN', maximumFractionDigits: 2 }).format(amount);
-};
-const date = (value) => value ? new Date(value).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
-const list = (payload) => Array.isArray(payload) ? payload : payload?.results || [];
-
-function Status({ value }) {
-  const styles = {
-    active: 'bg-emerald-50 text-emerald-700',
-    paid: 'bg-emerald-50 text-emerald-700',
-    completed: 'bg-emerald-50 text-emerald-700',
-    overdue: 'bg-rose-50 text-rose-700',
-    due: 'bg-amber-50 text-amber-700',
-    part_paid: 'bg-sky-50 text-sky-700',
-    pending: 'bg-amber-50 text-amber-700',
-    in_progress: 'bg-blue-50 text-blue-700',
-  };
-  return <span className={`rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${styles[value] || 'bg-slate-100 text-slate-600'}`}>{String(value || 'unknown').replaceAll('_', ' ')}</span>;
-}
-
-function Stat({ label, value, detail, icon: Icon }) {
-  return <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-    <div className="flex items-center justify-between"><p className="text-sm text-slate-500">{label}</p><span className="rounded-xl bg-violet-50 p-2 text-violet-700"><Icon size={18} /></span></div>
-    <p className="mt-3 text-2xl font-semibold tracking-tight text-slate-950">{value}</p>
-    {detail && <p className="mt-1 text-xs text-slate-500">{detail}</p>}
-  </div>;
-}
 
 export default function TenantPortalPage() {
   const [token, setToken] = useState('');
