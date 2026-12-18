@@ -59,6 +59,10 @@ export default function AccountingPracticePage() {
   const [reportAsOfDate, setReportAsOfDate] = useState('');
   const [reportStartDate, setReportStartDate] = useState('');
   const [reportEndDate, setReportEndDate] = useState('');
+  const [selectedLedgerAccountId, setSelectedLedgerAccountId] = useState('');
+  const [ledgerStartDate, setLedgerStartDate] = useState('');
+  const [ledgerEndDate, setLedgerEndDate] = useState('');
+  const [ledgerLoading, setLedgerLoading] = useState(false);
   const [permissions, setPermissions] = useState([]);
   const [tab, setTab] = useState('clients');
   const [loading, setLoading] = useState(true);
@@ -261,6 +265,24 @@ export default function AccountingPracticePage() {
       const errors = requests.map((result, index) => result.status === 'rejected' ? ({ index, message: result.reason?.message || 'Request failed' }) : null).filter(Boolean);
       const bankAccounts = asArray(valueAt(8, []));
       setBankImportAccountId(bankAccounts[0]?.id || '');
+      const ledgerAccounts = asArray(valueAt(0, [])).length
+        ? asArray(valueAt(0, []))
+        : asArray(valueAt(6)?.accounts || []);
+      const defaultLedgerAccountId = ledgerAccounts[0]?.id || '';
+      let generalLedger = null;
+      if (can('accounting.ledger.view') && defaultLedgerAccountId) {
+        try {
+          generalLedger = await apiRequest(
+            `/reports/general-ledger/?account=${defaultLedgerAccountId}&start=${yearStart}&end=${reportEnd}`,
+            { organizationId }
+          );
+        } catch (ledgerError) {
+          errors.push({ message: ledgerError.message || 'General ledger request failed.' });
+        }
+      }
+      setSelectedLedgerAccountId(defaultLedgerAccountId);
+      setLedgerStartDate(yearStart);
+      setLedgerEndDate(reportEnd);
       setClientWorkspace({
         permissions: granted,
         accounts: asArray(valueAt(0, [])),
@@ -270,6 +292,7 @@ export default function AccountingPracticePage() {
         incomeStatement: valueAt(4),
         cashFlow: valueAt(5),
         accountBalances: valueAt(6),
+        generalLedger,
         retainedEarnings: valueAt(7),
         bankAccounts: asArray(valueAt(8, [])),
         bankTransactions: asArray(valueAt(9, [])),
@@ -297,6 +320,26 @@ export default function AccountingPracticePage() {
       setError(err.message || 'Unable to post this journal.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const loadGeneralLedger = async (accountId = selectedLedgerAccountId) => {
+    if (!selectedClient || !accountId || !clientWorkspace?.permissions?.includes('accounting.ledger.view') && !clientWorkspace?.permissions?.includes('*')) return;
+    setLedgerLoading(true);
+    setError('');
+    try {
+      const params = new URLSearchParams({ account: accountId });
+      if (ledgerStartDate) params.set('start', ledgerStartDate);
+      if (ledgerEndDate) params.set('end', ledgerEndDate);
+      const result = await apiRequest(`/reports/general-ledger/?${params.toString()}`, {
+        organizationId: selectedClient.accepted_organization_id
+      });
+      setSelectedLedgerAccountId(accountId);
+      setClientWorkspace((current) => current ? ({ ...current, generalLedger: result }) : current);
+    } catch (err) {
+      setError(err.message || 'Unable to load this general ledger.');
+    } finally {
+      setLedgerLoading(false);
     }
   };
 
@@ -673,6 +716,11 @@ export default function AccountingPracticePage() {
               {clientWorkspace.retainedEarnings && <div className="rounded-xl border border-slate-200 bg-white p-4"><h3 className="text-sm font-semibold">Retained earnings</h3><dl className="mt-3 space-y-2 text-xs">{[['Ledger balance',clientWorkspace.retainedEarnings.retained_earnings_ledger],['Prior unclosed profit',clientWorkspace.retainedEarnings.prior_unclosed_profit],['Current-year profit',clientWorkspace.retainedEarnings.current_year_profit],['Total retained earnings',clientWorkspace.retainedEarnings.total_retained_earnings]].map(([label,value]) => <div key={label} className="flex justify-between gap-3"><dt className="text-slate-500">{label}</dt><dd className="font-semibold tabular-nums">{Number(value).toLocaleString()}</dd></div>)}</dl></div>}
               {clientWorkspace.accountBalances && <MoneyRows title="General ledger account balances" rows={clientWorkspace.accountBalances.accounts || []} amountKey="balance"/>}
             </div>
+            {clientWorkspace.permissions.includes('accounting.ledger.view') || clientWorkspace.permissions.includes('*') ? <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+              <div className="border-b border-slate-100 p-4"><h3 className="font-semibold">General ledger</h3><p className="mt-1 text-xs text-slate-500">Account-level posted and reversed journal activity with running balances.</p></div>
+              <div className="flex flex-wrap items-end gap-3 border-b border-slate-100 bg-slate-50 p-4"><label className="text-xs font-medium text-slate-600">Account<select value={selectedLedgerAccountId} onChange={(e) => setSelectedLedgerAccountId(e.target.value)} className="mt-1 block min-w-[220px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"><option value="">Select account</option>{(clientWorkspace.accounts.length ? clientWorkspace.accounts : clientWorkspace.accountBalances?.accounts || []).map((account) => <option key={account.id} value={account.id}>{account.code} · {account.name}</option>)}</select></label><label className="text-xs font-medium text-slate-600">Start date<input type="date" value={ledgerStartDate} onChange={(e) => setLedgerStartDate(e.target.value)} className="mt-1 block rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm"/></label><label className="text-xs font-medium text-slate-600">End date<input type="date" value={ledgerEndDate} onChange={(e) => setLedgerEndDate(e.target.value)} className="mt-1 block rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm"/></label><button disabled={ledgerLoading || !selectedLedgerAccountId} onClick={() => loadGeneralLedger()} className="rounded-lg bg-violet-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">{ledgerLoading ? 'Loading…' : 'Load ledger'}</button></div>
+              {!clientWorkspace.generalLedger ? <p className="p-4 text-sm text-slate-500">Select an account and load its ledger.</p> : <><div className="grid gap-3 border-b border-slate-100 p-4 sm:grid-cols-2"><div><p className="text-xs text-slate-500">Opening balance</p><p className="mt-1 text-lg font-semibold tabular-nums">{Number(clientWorkspace.generalLedger.opening_balance).toLocaleString()}</p></div><div><p className="text-xs text-slate-500">Closing balance</p><p className="mt-1 text-lg font-semibold tabular-nums">{Number(clientWorkspace.generalLedger.closing_balance).toLocaleString()}</p></div></div><div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-xs"><thead className="bg-slate-50 uppercase text-[10px] text-slate-500"><tr><th className="px-3 py-3">Date</th><th className="px-3 py-3">Reference</th><th className="px-3 py-3">Description</th><th className="px-3 py-3 text-right">Debit</th><th className="px-3 py-3 text-right">Credit</th><th className="px-3 py-3 text-right">Running balance</th></tr></thead><tbody className="divide-y divide-slate-100">{(clientWorkspace.generalLedger.entries || []).map((entry, index) => <tr key={entry.journal_id + '-' + index}><td className="whitespace-nowrap px-3 py-3">{date(entry.date)}</td><td className="px-3 py-3">{entry.reference || entry.journal_id}</td><td className="px-3 py-3">{entry.description}</td><td className="px-3 py-3 text-right tabular-nums">{Number(entry.debit).toLocaleString()}</td><td className="px-3 py-3 text-right tabular-nums">{Number(entry.credit).toLocaleString()}</td><td className="px-3 py-3 text-right tabular-nums">{Number(entry.running_balance).toLocaleString()}</td></tr>)}</tbody></table></div>{!clientWorkspace.generalLedger.entries?.length && <p className="p-4 text-sm text-slate-500">No ledger activity exists for this account in the selected date range.</p>}</>}
+            </section> : null}
             {clientWorkspace.errors?.length > 0 && <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800">Some client accounting data could not be loaded: {clientWorkspace.errors.map((item) => item.message).join('; ')}</div>}
             <p className="text-xs text-slate-500">All data above is fetched from the selected client organisation. Posting remains subject to the client's live grant and backend permissions.</p>
           </div>}
