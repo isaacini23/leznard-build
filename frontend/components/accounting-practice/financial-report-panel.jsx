@@ -11,7 +11,7 @@ function Rows({ rows = [], currency }) {
   if (!Array.isArray(rows) || !rows.length) return <p className="py-3 text-sm text-slate-500">No balances for this section.</p>;
   const keys = Object.keys(rows[0]);
   const moneyKey = (key) => /(debit|credit|amount|balance|movement|cash_flow|total)/i.test(key);
-  return <div className="overflow-x-auto"><table className="w-full min-w-[420px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr>{keys.map((key) => <th key={key} className="px-3 py-2">{key.replaceAll('_', ' ')}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{rows.map((row, index) => <tr key={row.id || row.code || row.name || index}>{keys.map((key) => <td key={key} className="px-3 py-2">{moneyKey(key) && Number.isFinite(Number(row[key])) ? amount(row[key], currency) : (row[key] ?? '—')}</td>)}</tr>)}</tbody></table></div>;
+  return <div className="overflow-x-auto"><table className="w-full min-w-[420px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr>{keys.map((key) => <th key={key} className="px-3 py-2">{key.replaceAll('_', ' ')}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{rows.map((row, index) => <tr key={row.id || row.code || row.name || index}>{keys.map((key) => <td key={key} className="px-3 py-2">{moneyKey(key) && row[key] !== null && row[key] !== undefined && Number.isFinite(Number(row[key])) ? amount(row[key], currency) : (row[key] ?? '—')}</td>)}</tr>)}</tbody></table></div>;
 }
 
 function Section({ title, rows, total, currency, children }) {
