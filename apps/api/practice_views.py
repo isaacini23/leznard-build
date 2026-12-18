@@ -228,9 +228,12 @@ class AccountingPracticeReviewListCreateView(APIView):
         if not has_accountant_access(request.user, client_id):
             raise serializers.ValidationError({"client_organization_id": "The firm does not have active access to this client."})
         with organization_context(client_id):
+            reviewer_effective_permissions = get_permissions(reviewer.user, client_id)
             journal = JournalEntry.objects.filter(
                 pk=journal_id, status=JournalEntry.Status.DRAFT
             ).first()
+        if "accounting.journal.view" not in reviewer_effective_permissions and ALL not in reviewer_effective_permissions:
+            raise serializers.ValidationError({"assigned_to_user_id": "The reviewer needs an active client assignment with journal-view permission."})
         if journal is None:
             raise serializers.ValidationError({"journal_id": "Choose an existing draft journal in the selected client company."})
         from django.db import IntegrityError

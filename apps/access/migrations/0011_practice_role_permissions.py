@@ -8,6 +8,8 @@ NEW_PERMISSIONS = [
     "accounting_practice.review.view",
     "accounting_practice.review.manage",
     "accounting_practice.review.decide",
+    "access.user.invite",
+    "access.role.manage",
 ]
 
 

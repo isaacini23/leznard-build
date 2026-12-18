@@ -222,7 +222,7 @@ export default function AccountingPracticePage() {
         can('accounting.ledger.view') ? apiRequest(`/reports/account-balances/?as_of=${reportEnd}`, { organizationId }) : Promise.resolve(null),
         can('reports.report.view') ? apiRequest(`/reports/retained-earnings/?as_of=${reportEnd}`, { organizationId }) : Promise.resolve(null),
         can('banking.account.view') ? apiRequest('/bank-accounts/?page_size=100', { organizationId }) : Promise.resolve([]),
-        can('banking.account.view') ? apiRequest('/bank-transactions/?page_size=100', { organizationId }) : Promise.resolve([]),
+        can('banking.reconciliation.view') ? apiRequest('/bank-transactions/?page_size=100', { organizationId }) : Promise.resolve([]),
         can('banking.reconciliation.view') ? apiRequest('/bank-reconciliations/?page_size=100', { organizationId }) : Promise.resolve([])
       ]);
       const valueAt = (index, fallback = null) => requests[index].status === 'fulfilled' ? requests[index].value : fallback;
@@ -390,7 +390,7 @@ export default function AccountingPracticePage() {
               </div>;
             })}</div>}
           </div>
-          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          {(permissions.includes('*') || permissions.includes('accounting_practice.review.manage')) && <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="border-b border-slate-100 p-5"><h2 className="font-semibold">Unassigned draft journals</h2><p className="mt-1 text-sm text-slate-500">Assign a client draft journal to a firm reviewer. Only active client grants and accessible journals are listed.</p></div>
             {(() => {
               const assigned = new Set(reviewItems.map((item) => `${item.client_organization_id}:${item.journal_id}`));
@@ -398,9 +398,9 @@ export default function AccountingPracticePage() {
               return !unassigned.length ? <div className="p-5"><Empty title="No unassigned draft journals" description="There are no additional accessible draft journals waiting for a reviewer." /></div> :
                 <div className="divide-y divide-slate-100">{unassigned.map((item) => <div key={item.clientId + item.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center"><div className="min-w-0 flex-1"><p className="font-semibold">{item.clientName}</p><p className="mt-1 text-sm">{item.description || 'Journal entry'} · {item.reference || item.id}</p><p className="mt-1 text-xs text-slate-500">{date(item.entry_date)}</p></div><div className="flex gap-2"><select value={reviewAssignees[`${item.clientId}:${item.id}`] || ''} onChange={(e) => setReviewAssignees((current) => ({ ...current, [`${item.clientId}:${item.id}`]: e.target.value }))} className="max-w-[220px] rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs"><option value="">Select reviewer</option>{team.filter((member) => member.status === 'active').map((member) => <option key={member.user_id} value={member.user_id}>{member.full_name || member.email}</option>)}</select><button disabled={busy || !(reviewAssignees[`${item.clientId}:${item.id}`])} onClick={() => createReview(item)} className="rounded-lg bg-violet-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">Assign review</button></div></div>)}</div>;
             })()}
-          </div>
+          </div>}
         </section>}
-        {tab === 'team' && <PracticeTeamPanel firmId={firm.id} firmPermissions={permissions} clients={accepted} members={team} teamError={teamError} onChanged={() => loadFirm(firm)}/ >}
+        {tab === 'team' && <PracticeTeamPanel firmId={firm.id} firmPermissions={permissions} clients={accepted} members={team} teamError={teamError} onChanged={() => loadFirm(firm)}/>}
         {tab === 'client' && <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5"><div><h2 className="font-semibold">{selectedClient?.accepted_organization_name || 'Client accounting workspace'}</h2><p className="mt-1 text-xs text-slate-500">Client tenant · requests are made using the approved organization context.</p></div><div className="flex flex-wrap items-center gap-2"><label className="text-xs text-slate-500">From<input type="date" value={reportStart} onChange={(e) => setReportStart(e.target.value)} className="ml-1 rounded border border-slate-300 px-2 py-1.5 text-xs"/></label><label className="text-xs text-slate-500">To<input type="date" value={reportEnd} onChange={(e) => setReportEnd(e.target.value)} className="ml-1 rounded border border-slate-300 px-2 py-1.5 text-xs"/></label><button onClick={() => selectedClient && openClientWorkspace(selectedClient)} className="rounded-lg bg-violet-700 px-3 py-2 text-xs font-semibold text-white">Refresh reports</button><button onClick={() => { setSelectedClient(null); setClientWorkspace(null); setTab('clients'); }} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">Back to clients</button></div></div>
           {clientLoading ? <div className="p-8 text-center text-sm text-slate-500">Loading client accounting records…</div> : !clientWorkspace ? <div className="p-5"><Empty title="Client workspace not loaded" description="Check that the grant is active and the approved permission scope includes the requested accounting modules." /></div> :
