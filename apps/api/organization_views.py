@@ -95,6 +95,7 @@ def _member_payload(membership, assignment):
         "status": membership.status,
         "role_id": str(role.id) if role else None,
         "role_name": role.name if role else None,
+        "role_permissions": role.permissions if role else [],
         "joined_at": membership.created_at,
     }
 
