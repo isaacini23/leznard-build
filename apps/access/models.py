@@ -216,3 +216,207 @@ class AccountantAccessGrant(TenantModel):
             self.organization_id = get_current_org_id()
         self.clean()
         return super().save(*args, **kwargs)
+
+
+
+class ClientStaffAssignment(TenantModel):
+    """Firm-owned assignment granting one active firm member scoped access to a client."""
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Active"
+        REVOKED = "revoked", "Revoked"
+
+    client_organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.PROTECT,
+        related_name="accounting_firm_staff_assignments",
+    )
+    staff_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="accounting_client_assignments",
+    )
+    permissions = ArrayField(models.CharField(max_length=100), default=list, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
+    assigned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="accounting_client_assignments_created",
+    )
+    revoked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="accounting_client_assignments_revoked",
+        null=True,
+        blank=True,
+    )
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "client_organization", "staff_user"],
+                name="one_client_staff_assignment_per_firm",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["organization", "client_organization", "status"],
+                name="client_staff_assign_idx",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.organization_id and self.client_organization_id == self.organization_id:
+            raise ValidationError("An accounting firm cannot assign staff to itself as a client.")
+        if self.organization_id and self.staff_user_id:
+            from apps.organizations.models import Membership
+
+            if not Membership.objects.filter(
+                organization_id=self.organization_id,
+                user_id=self.staff_user_id,
+                status=Membership.Status.ACTIVE,
+            ).exists():
+                raise ValidationError({"staff_user": "Assigned staff must be an active member of this firm."})
+        if self.organization_id and self.assigned_by_id:
+            from apps.organizations.models import Membership
+
+            if not Membership.objects.filter(
+                organization_id=self.organization_id,
+                user_id=self.assigned_by_id,
+                status=Membership.Status.ACTIVE,
+            ).exists():
+                raise ValidationError({"assigned_by": "The assigner must be an active member of this firm."})
+
+    def save(self, *args, **kwargs):
+        from apps.core.tenancy import get_current_org_id
+
+        if self.organization_id is None:
+            self.organization_id = get_current_org_id()
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+
+class ClientJournalReview(TenantModel):
+    """A firm-owned review task referring to a draft journal in a client tenant."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+
+    client_organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.PROTECT,
+        related_name="accounting_journal_reviews",
+    )
+    journal_entry_id = models.UUIDField()
+    assigned_to = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="accounting_journal_reviews_assigned",
+    )
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="accounting_journal_reviews_requested",
+    )
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    decision_comment = models.TextField(blank=True)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="accounting_journal_reviews_decided",
+        null=True,
+        blank=True,
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["status", "-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "client_organization", "journal_entry_id"],
+                name="one_firm_review_per_client_journal",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["organization", "assigned_to", "status"],
+                name="client_review_assignee_idx",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.organization_id and self.client_organization_id == self.organization_id:
+            raise ValidationError("A firm cannot review its own journal as a client journal.")
+        if self.organization_id and self.assigned_to_id:
+            from apps.organizations.models import Membership
+
+            if not Membership.objects.filter(
+                organization_id=self.organization_id,
+                user_id=self.assigned_to_id,
+                status=Membership.Status.ACTIVE,
+            ).exists():
+                raise ValidationError({"assigned_to": "The reviewer must be an active member of this firm."})
+        if self.organization_id and self.requested_by_id:
+            from apps.organizations.models import Membership
+
+            if not Membership.objects.filter(
+                organization_id=self.organization_id,
+                user_id=self.requested_by_id,
+                status=Membership.Status.ACTIVE,
+            ).exists():
+                raise ValidationError({"requested_by": "The requester must be an active member of this firm."})
+
+    def save(self, *args, **kwargs):
+        from apps.core.tenancy import get_current_org_id
+
+        if self.organization_id is None:
+            self.organization_id = get_current_org_id()
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+
+class ClientJournalReviewEvent(TenantModel):
+    class EventType(models.TextChoices):
+        REQUESTED = "requested", "Review requested"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+        COMMENTED = "commented", "Comment added"
+
+    review = models.ForeignKey(
+        ClientJournalReview,
+        on_delete=models.CASCADE,
+        related_name="events",
+    )
+    event_type = models.CharField(max_length=12, choices=EventType.choices)
+    comment = models.TextField(blank=True)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="accounting_journal_review_events",
+    )
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+    def clean(self):
+        super().clean()
+        if self.review_id and self.organization_id != self.review.organization_id:
+            raise ValidationError({"review": "Review events must belong to the same firm as their review."})
+
+    def save(self, *args, **kwargs):
+        from apps.core.tenancy import get_current_org_id
+
+        if self.pk and not self._state.adding:
+            raise ValidationError("Journal review history events are immutable.")
+        if self.organization_id is None:
+            self.organization_id = get_current_org_id()
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Journal review history events cannot be deleted.")

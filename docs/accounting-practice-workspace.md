@@ -1,43 +1,55 @@
-# Accounting practice workspace integration
+# Accounting practice workspace
 
-The dedicated route at `/accounting-practice` is the operational accounting-firm workspace. It uses the existing authenticated session and the selected firm organization context; it does not create demo clients or copy client ledger data into the firm tenant.
+The accounting practice workspace uses the existing accountant-client grant model and the client organization's tenant context. Client ledger data is not copied into the firm organization.
 
-## Client relationships and access
+## Firm team and client assignments
 
-- `GET /me/` discovers the user's firm memberships and effective firm permissions.
-- `GET /accountant-invitations/list/` supplies accepted client organizations, invitation states and each client's current grant status.
-- `POST /accountant-invitations/` creates owner-approved invitations.
-- `POST /accountant-invitations/{id}/revoke/` revokes pending invitations.
-- Client workspace requests pass the accepted client organization ID through `X-Organization-ID`. The backend tenant middleware validates the active accountant grant and the effective permissions for every request.
+Existing organization APIs continue to manage firm membership:
+- GET /api/v1/organization-members/
+- PATCH /api/v1/organization-members/{membership_id}/
+- GET /api/v1/roles/
+- GET, POST /api/v1/invitations/
+- POST /api/v1/invitations/{invitation_id}/revoke/
 
-Only invitations with an active client grant can be opened. The workspace first requests `/me/` in the client context, then loads only modules allowed by that response. API errors are isolated by module so a grant limited to journals, for example, does not prevent the firm from viewing journals merely because reports were not granted.
+The assignment-aware client directory is available to all active firm members and returns all active-grant clients to practice managers, but only explicitly assigned clients to ordinary staff:
+- GET /api/v1/accounting-practice/clients/
 
-## Accounting operations
+The accounting-practice assignment API adds firm-owned assignments:
+- GET /api/v1/accounting-practice/assignments/
+- POST /api/v1/accounting-practice/assignments/
+- POST /api/v1/accounting-practice/assignments/{assignment_id}/revoke/
 
-The client workspace uses existing client-tenant APIs:
+Each assignment belongs to the accounting firm's tenant and identifies a client organization, an active firm member and a permission subset. The selected permissions must be included in the client's active accountant grant and in the staff member's firm role. Accounting-firm Manager roles receive the scoped accounting.practice.manage permission, allowing practice oversight without granting organization role-administration powers. Practice managers can supervise all active client grants, but their client permissions remain intersected with their firm role. Administrators with access.role.manage can also supervise grants. Other staff require an active assignment. The accounting.practice.manage permission is not client-grantable. Effective client permissions are the intersection of the client grant, firm role and client assignment.
 
-- `GET /accounts/?active=true` — chart of accounts.
-- `GET /journals/?page_size=100` — journal register.
-- `POST /journals/{id}/post/` — post an eligible draft journal; the API remains authoritative for posting permission, period and balancing rules.
-- `GET /reports/trial-balance/` — trial balance.
-- `GET /reports/account-balances/` — account balances.
-- `GET /reports/balance-sheet/` — balance sheet.
-- `GET /reports/income-statement/` — year-to-date income statement.
-- `GET /reports/cash-flow/` — year-to-date indirect cash-flow statement.
+Assignment rows inherit TenantModel row-level security. Client grants remain owned by the client tenant. Revoking a grant or staff assignment removes the staff member's effective client access without changing client-company memberships. Existing non-manager firm staff who previously relied on the old firm-wide grant behavior must receive an explicit assignment before continuing to access that client; no broad automatic backfill is performed because that would recreate the over-broad access this feature is designed to prevent.
 
-The firm-level review queue is assembled by querying draft journals separately for each active client grant. Client names and draft records are never combined into a synthetic firm ledger. A failed or denied client query is omitted rather than exposing data from another tenant.
+## Journal review workflow
 
-## Practice team and current backend boundary
+- GET, POST /api/v1/accounting-practice/reviews/
+- POST /api/v1/accounting-practice/reviews/{review_id}/decision/
 
-The Practice Team tab reads `GET /organization-members/` in the firm organization context and displays the firm's current members, role names and membership states. This endpoint requires `access.role.manage`; users without that permission receive an explicit access message.
+A practice manager can assign an active client draft journal to an active firm member who has journal-view access to that client. Assigned reviewers can approve or reject; a rejection requires a reason. A practice manager can reassign a pending review to another eligible staff member; the reassignment is recorded in review history. Review events record the request and decision in the firm tenant. Approval is a review decision only: it does not post the client journal. Posting remains a separate client-tenant action subject to the live client grant, permissions and accounting posting validations. Review data is hidden if the client's grant or the reviewer's assignment is no longer active.
 
-The current backend has no firm-owned client-to-staff assignment model or assignment API. This change intentionally does not fabricate assignments, alter client-company memberships, or grant firm administrators the ability to manage client roles. A proper assignment feature needs a separately reviewed tenant-owned model, migration, API permissions and tests that validate both active client grants and active firm membership.
+## Bank reconciliation
 
-## Security and validation notes
+The workspace integrates existing client-tenant banking APIs; it does not duplicate banking models or posting logic:
+- GET /api/v1/bank-accounts/
+- GET /api/v1/bank-transactions/
+- POST /api/v1/bank-transactions/import/
+- POST /api/v1/bank-transactions/{transaction_id}/match/
+- GET, POST /api/v1/bank-reconciliations/
+- POST /api/v1/bank-reconciliations/{reconciliation_id}/complete/
 
-- No accounting models, posting services, report calculations, migrations or client-company records are changed by this frontend integration.
-- The backend's `X-Organization-ID` tenant middleware and PostgreSQL RLS remain the source of truth.
-- The UI checks effective client permissions before requesting each accounting module; the backend still enforces every request.
-- Client journal posting uses the existing posting endpoint and existing accounting engine.
-- Review queue items are drafts only. No automatic posting, approval or cross-client aggregation is performed.
-- Team listing is read-only. Client assignment is explicitly not implemented until its backend contract is designed and tested.
+Statement import, exact ledger matching, period validation and reconciliation completion remain enforced by the existing banking services. The workspace supplies the client's X-Organization-ID and relies on backend permissions and PostgreSQL RLS.
+
+## Accounting workspace
+
+The dedicated page loads chart of accounts, journals, trial balance, account-level general ledger activity, general ledger balances, balance sheet, income statement, cash flow and retained earnings according to the effective client permissions. The account-level drilldown uses GET /api/v1/reports/general-ledger/?account={account_id}&start={start_date}&end={end_date}. Financial statements are displayed as tables. Journal posting remains an explicit client-tenant action and is not implied by review approval.
+
+## Security and operational notes
+
+- Never aggregate or copy client balances into the firm tenant.
+- A client owner controls whether the firm has access and which permissions are granted.
+- Firm role and client assignment permissions can only narrow that grant.
+- The UI permission checks are convenience controls; backend permission checks and RLS remain authoritative.
+- Review history and assignments are firm-owned tenant records and are covered by the existing tenant RLS policy.

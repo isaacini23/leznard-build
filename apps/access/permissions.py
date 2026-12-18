@@ -4,6 +4,7 @@ PERMISSIONS = [
     "organizations.branch.manage",
     "access.role.manage",
     "access.user.invite",
+    "accounting.practice.manage",
     "accounting.account.view",
     "accounting.account.manage",
     "accounting.journal.view",
@@ -248,5 +249,6 @@ ACCOUNTANT_GRANTABLE_PERMISSIONS = [
         "organizations.branch.manage",
         "access.role.manage",
         "access.user.invite",
+        "accounting.practice.manage",
     }
 ]

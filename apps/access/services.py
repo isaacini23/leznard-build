@@ -10,9 +10,9 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.core.tenancy import get_current_org_id, organization_context
-from apps.organizations.models import Membership
+from apps.organizations.models import BusinessType, Membership, Organization
 
-from .models import AccountantAccessGrant, Invitation, Role, RoleAssignment
+from .models import AccountantAccessGrant, ClientStaffAssignment, Invitation, Role, RoleAssignment
 from .permissions import ALL, ACCOUNTANT_GRANTABLE_PERMISSIONS, DEFAULT_ROLES
 
 
@@ -23,6 +23,20 @@ def create_default_roles(organization):
                 name=name,
                 defaults={"description": description, "permissions": codes},
             )
+        manager_role = Role.objects.filter(name="Manager").first()
+        if manager_role:
+            manager_permissions = list(manager_role.permissions or [])
+            if organization.business_type == BusinessType.ACCOUNTING_FIRM:
+                if "accounting.practice.manage" not in manager_permissions:
+                    manager_permissions.append("accounting.practice.manage")
+            else:
+                manager_permissions = [
+                    code for code in manager_permissions
+                    if code != "accounting.practice.manage"
+                ]
+            if manager_permissions != list(manager_role.permissions or []):
+                manager_role.permissions = manager_permissions
+                manager_role.save(update_fields=["permissions", "updated_at"])
 
 
 def _has_active_membership(user, organization_id):
@@ -79,7 +93,7 @@ def _accountant_permissions(user, client_organization_id):
     for grant in grants:
         firm_id = grant.accountant_organization_id
         with organization_context(firm_id):
-            assignment = (
+            role_assignment = (
                 RoleAssignment.objects.filter(
                     user=user,
                     organization_id=firm_id,
@@ -88,13 +102,47 @@ def _accountant_permissions(user, client_organization_id):
                 .select_related("role")
                 .first()
             )
-        if assignment is None:
-            continue
-        firm_permissions = set(assignment.role.permissions)
-        if ALL in firm_permissions:
-            effective.update(grant.permissions)
-        else:
-            effective.update(set(grant.permissions).intersection(firm_permissions))
+            if role_assignment is None:
+                continue
+
+            firm_permissions = set(role_assignment.role.permissions or [])
+            # Firm administrators/managers with role-management authority can
+            # supervise every active client engagement. Other staff require an
+            # explicit active client assignment.
+            if ALL in firm_permissions:
+                effective.update(set(grant.permissions))
+                continue
+            is_accounting_practice_manager = (
+                "accounting.practice.manage" in firm_permissions
+                and Organization.objects.filter(
+                    pk=firm_id,
+                    business_type=BusinessType.ACCOUNTING_FIRM,
+                ).exists()
+            )
+            if is_accounting_practice_manager or "access.role.manage" in firm_permissions:
+                effective.update(set(grant.permissions).intersection(firm_permissions))
+                continue
+
+            if not Organization.objects.filter(
+                pk=firm_id,
+                business_type=BusinessType.ACCOUNTING_FIRM,
+            ).exists():
+                continue
+
+            client_assignment = ClientStaffAssignment.objects.filter(
+                organization_id=firm_id,
+                client_organization_id=client_organization_id,
+                staff_user=user,
+                status=ClientStaffAssignment.Status.ACTIVE,
+            ).first()
+            if client_assignment is None:
+                continue
+
+            effective.update(
+                set(grant.permissions)
+                .intersection(firm_permissions)
+                .intersection(set(client_assignment.permissions or []))
+            )
     return effective
 
 
@@ -427,3 +475,101 @@ def accept_member_invitation(*, token, password, full_name=""):
     if expired:
         raise ValidationError({"token": "This invitation has expired."})
     return user, organization
+
+
+
+def assign_client_staff(*, client_organization_id, staff_user_id, permissions, assigned_by):
+    """Assign an active firm member to an active, owner-approved client grant."""
+    firm_id = get_current_org_id()
+    if firm_id is None:
+        raise PermissionDenied("Select your accounting firm's organization first.")
+    if not Organization.objects.filter(pk=firm_id, business_type=BusinessType.ACCOUNTING_FIRM).exists():
+        raise PermissionDenied("Client assignments are available only to registered accounting firms.")
+    if not _has_active_membership(assigned_by, firm_id):
+        raise PermissionDenied("Only active firm members can manage client assignments.")
+    if not (
+        has_permission(assigned_by, "accounting.practice.manage", firm_id)
+        or has_permission(assigned_by, "access.role.manage", firm_id)
+    ):
+        raise PermissionDenied("You do not have permission to manage practice assignments.")
+
+    try:
+        client_id = uuid.UUID(str(client_organization_id))
+    except (TypeError, ValueError):
+        raise ValidationError({"client_organization_id": "Choose a valid client organization."})
+
+    if client_id == firm_id:
+        raise ValidationError({"client_organization_id": "The firm cannot be assigned as its own client."})
+
+    with organization_context(client_id):
+        grant = AccountantAccessGrant.objects.filter(
+            accountant_organization_id=firm_id,
+            status=AccountantAccessGrant.Status.ACTIVE,
+        ).first()
+    if grant is None:
+        raise ValidationError({"client_organization_id": "This client has no active owner-approved grant for the firm."})
+
+    try:
+        staff_id = uuid.UUID(str(staff_user_id))
+    except (TypeError, ValueError):
+        raise ValidationError({"staff_user_id": "Choose a valid firm member."})
+
+    with organization_context(firm_id):
+        if not Membership.objects.filter(
+            organization_id=firm_id,
+            user_id=staff_id,
+            status=Membership.Status.ACTIVE,
+        ).exists():
+            raise ValidationError({"staff_user_id": "Choose an active member of this firm."})
+
+        role_assignment = RoleAssignment.objects.filter(
+            organization_id=firm_id,
+            user_id=staff_id,
+            role__organization_id=firm_id,
+        ).select_related("role").first()
+        if role_assignment is None:
+            raise ValidationError({"staff_user_id": "The selected member must have a firm role before assignment."})
+
+        requested = set(permissions or [])
+        grant_permissions = set(grant.permissions or [])
+        staff_permissions = set(role_assignment.role.permissions or [])
+        if not requested:
+            raise ValidationError({"permissions": "Choose at least one permission for this client assignment."})
+        if not requested.issubset(grant_permissions):
+            raise ValidationError({"permissions": "Assignments cannot exceed the client's approved grant."})
+        if ALL not in staff_permissions and not requested.issubset(staff_permissions):
+            raise PermissionDenied("The selected staff member's firm role does not include every requested permission.")
+
+        assignment, _ = ClientStaffAssignment.objects.update_or_create(
+            organization_id=firm_id,
+            client_organization_id=client_id,
+            staff_user_id=staff_id,
+            defaults={
+                "permissions": sorted(requested),
+                "status": ClientStaffAssignment.Status.ACTIVE,
+                "assigned_by": assigned_by,
+                "revoked_by": None,
+                "revoked_at": None,
+            },
+        )
+        return assignment
+
+
+def revoke_client_staff_assignment(*, assignment_id, revoked_by):
+    firm_id = get_current_org_id()
+    if firm_id is None or not _has_active_membership(revoked_by, firm_id):
+        raise PermissionDenied("Select the firm and use an active firm membership.")
+    if not (
+        has_permission(revoked_by, "accounting.practice.manage", firm_id)
+        or has_permission(revoked_by, "access.role.manage", firm_id)
+    ):
+        raise PermissionDenied("You do not have permission to manage practice assignments.")
+
+    with transaction.atomic(), organization_context(firm_id):
+        assignment = ClientStaffAssignment.objects.select_for_update().get(pk=assignment_id)
+        if assignment.status != ClientStaffAssignment.Status.REVOKED:
+            assignment.status = ClientStaffAssignment.Status.REVOKED
+            assignment.revoked_by = revoked_by
+            assignment.revoked_at = timezone.now()
+            assignment.save(update_fields=["status", "revoked_by", "revoked_at", "updated_at"])
+        return assignment
