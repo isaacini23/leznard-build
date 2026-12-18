@@ -16,7 +16,7 @@ from . import (
     views,
 )
 from apps.payments import banking_views
-from apps.access import practice_views
+from apps.access import practice_views, review_views
 from apps.audit.views import AuditEventListView
 
 urlpatterns = [
@@ -30,6 +30,8 @@ urlpatterns = [
     path("platform/organizations/<uuid:organization_id>/business-type/", organization_views.PlatformOrganizationBusinessTypeView.as_view()),
     path("accounting-practice/assignments/", practice_views.ClientStaffAssignmentListCreateView.as_view()),
     path("accounting-practice/assignments/<uuid:assignment_id>/revoke/", practice_views.ClientStaffAssignmentRevokeView.as_view()),
+    path("accounting-practice/reviews/", review_views.ClientJournalReviewListCreateView.as_view()),
+    path("accounting-practice/reviews/<uuid:review_id>/decision/", review_views.ClientJournalReviewDecisionView.as_view()),
     path("organization-members/", organization_views.OrganizationMemberListView.as_view()),
     path("organization-members/<uuid:membership_id>/", organization_views.OrganizationMemberDetailView.as_view()),
     path("login/", views.LoginView.as_view()),
