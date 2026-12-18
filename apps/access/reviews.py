@@ -113,11 +113,10 @@ def request_journal_review(*, client_organization_id, journal_entry_id, assigned
             reassignment_comment = ""
             if not created:
                 if review.status == ClientJournalReview.Status.PENDING:
-                    if _reviewer_can_access(review.assigned_to, firm_id, client_id):
-                        raise ValidationError({"journal_entry_id": "This journal already has a pending review assigned to an active reviewer."})
+                    if review.assigned_to_id == reviewer_id:
+                        raise ValidationError({"journal_entry_id": "This journal is already assigned to that reviewer."})
                     reassignment_comment = (
-                        f"Reassigned from {review.assigned_to.email} because the previous reviewer "
-                        "no longer has active access to this client."
+                        f"Reassigned from {review.assigned_to.email} by a practice manager."
                     )
                 review.assigned_to_id = reviewer_id
                 review.requested_by = requested_by
