@@ -411,7 +411,12 @@ class ClientJournalReviewEvent(TenantModel):
     def save(self, *args, **kwargs):
         from apps.core.tenancy import get_current_org_id
 
+        if self.pk and not self._state.adding:
+            raise ValidationError("Journal review history events are immutable.")
         if self.organization_id is None:
             self.organization_id = get_current_org_id()
         self.full_clean()
         return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Journal review history events cannot be deleted.")
