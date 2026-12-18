@@ -247,3 +247,35 @@ def test_practice_client_directory_only_exposes_assigned_clients_to_staff(org_a,
     )
     assert inviter_rows.status_code == 200
     assert inviter_rows.json() == []
+
+
+def test_accounting_firm_manager_can_manage_practice_but_only_gets_role_permissions(org_a):
+    firm = Organization.objects.create(name="Manager Practice", business_type=BusinessType.ACCOUNTING_FIRM)
+    owner = _member("manager-owner@client.example", org_a)
+    manager = _member("practice-manager@firm.example", firm)
+    staff = _member("practice-accountant@firm.example", firm)
+    with organization_context(firm.id):
+        create_default_roles(firm)
+        manager_role = Role.objects.get(name="Manager")
+        RoleAssignment.objects.create(user=manager, role=manager_role)
+        RoleAssignment.objects.create(user=staff, role=Role.objects.get(name="Accountant"))
+    _grant(
+        org_a, firm, owner,
+        ["accounting.journal.view", "accounting.journal.post", "reports.report.view"],
+    )
+
+    assert "accounting.practice.manage" in manager_role.permissions
+    assert "access.role.manage" not in manager_role.permissions
+    with organization_context(firm.id):
+        assignment = assign_client_staff(
+            client_organization_id=org_a.id,
+            staff_user_id=staff.id,
+            permissions=["accounting.journal.view"],
+            assigned_by=manager,
+        )
+        assert assignment.status == ClientStaffAssignment.Status.ACTIVE
+
+    with organization_context(org_a.id):
+        manager_permissions = get_permissions(manager, org_a.id)
+        assert manager_permissions == {"accounting.journal.view", "reports.report.view"}
+        assert "accounting.journal.post" not in manager_permissions
