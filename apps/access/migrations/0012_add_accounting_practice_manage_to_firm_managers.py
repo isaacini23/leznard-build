@@ -35,7 +35,7 @@ def remove_practice_management_permission(apps, schema_editor):
 class Migration(migrations.Migration):
     dependencies = [
         ("access", "0011_client_journal_review"),
-        ("organizations", "0001_initial"),
+        ("organizations", "0002_business_type_policy"),
     ]
 
     operations = [
