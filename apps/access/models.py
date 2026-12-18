@@ -216,3 +216,83 @@ class AccountantAccessGrant(TenantModel):
             self.organization_id = get_current_org_id()
         self.clean()
         return super().save(*args, **kwargs)
+
+
+
+class ClientStaffAssignment(TenantModel):
+    """Firm-owned assignment granting one active firm member scoped access to a client."""
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Active"
+        REVOKED = "revoked", "Revoked"
+
+    client_organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.PROTECT,
+        related_name="accounting_firm_staff_assignments",
+    )
+    staff_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="accounting_client_assignments",
+    )
+    permissions = ArrayField(models.CharField(max_length=100), default=list, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
+    assigned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="accounting_client_assignments_created",
+    )
+    revoked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="accounting_client_assignments_revoked",
+        null=True,
+        blank=True,
+    )
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "client_organization", "staff_user"],
+                name="one_client_staff_assignment_per_firm",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["organization", "client_organization", "status"],
+                name="client_staff_assign_idx",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.organization_id and self.client_organization_id == self.organization_id:
+            raise ValidationError("An accounting firm cannot assign staff to itself as a client.")
+        if self.organization_id and self.staff_user_id:
+            from apps.organizations.models import Membership
+
+            if not Membership.objects.filter(
+                organization_id=self.organization_id,
+                user_id=self.staff_user_id,
+                status=Membership.Status.ACTIVE,
+            ).exists():
+                raise ValidationError({"staff_user": "Assigned staff must be an active member of this firm."})
+        if self.organization_id and self.assigned_by_id:
+            from apps.organizations.models import Membership
+
+            if not Membership.objects.filter(
+                organization_id=self.organization_id,
+                user_id=self.assigned_by_id,
+                status=Membership.Status.ACTIVE,
+            ).exists():
+                raise ValidationError({"assigned_by": "The assigner must be an active member of this firm."})
+
+    def save(self, *args, **kwargs):
+        from apps.core.tenancy import get_current_org_id
+
+        if self.organization_id is None:
+            self.organization_id = get_current_org_id()
+        self.full_clean()
+        return super().save(*args, **kwargs)
