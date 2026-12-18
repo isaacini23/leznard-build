@@ -6,6 +6,7 @@ import { apiRequest } from '../lib/api';
 import PropertyManagementView from './property-management-view';
 import RealEstateWorkflows from './workspace/real-estate-workflows';
 import PropertyPerformanceView from './workspace/property-performance-view';
+import FinancialOperationsView from './workspace/financial-operations-view';
 import { rowsFrom, countFrom, labelFor, cellText } from '../utils/workspace-module';
 
 const MODULE_ENDPOINTS = {
@@ -151,6 +152,9 @@ export default function WorkspaceModuleView({ organizationId, moduleId, title, p
   }
   if (moduleId === 'tenancies' || moduleId === 'rent_mgmt') {
     return <RealEstateWorkflows organizationId={organizationId} moduleId={moduleId} title={title} permissions={permissions} />;
+  }
+  if (moduleId === 'invoices_bills' || moduleId === 'banking') {
+    return <FinancialOperationsView organizationId={organizationId} moduleId={moduleId} title={title} permissions={permissions} />;
   }
   const [sections, setSections] = useState([]);
   const [loading, setLoading] = useState(true);
