@@ -10,18 +10,30 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.core.tenancy import get_current_org_id, organization_context
-from apps.organizations.models import Membership
+from apps.organizations.models import BusinessType, Membership
 
 from .models import AccountingPracticeAssignment, AccountantAccessGrant, Invitation, Role, RoleAssignment
-from .permissions import ALL, ACCOUNTANT_GRANTABLE_PERMISSIONS, DEFAULT_ROLES
+from .permissions import (
+    ALL,
+    ACCOUNTANT_GRANTABLE_PERMISSIONS,
+    ACCOUNTING_PRACTICE_ACCOUNTANT_PERMISSIONS,
+    ACCOUNTING_PRACTICE_MANAGER_PERMISSIONS,
+    DEFAULT_ROLES,
+)
 
 
 def create_default_roles(organization):
     with organization_context(organization.id):
         for name, description, codes in DEFAULT_ROLES:
+            role_permissions = list(codes)
+            if organization.business_type == BusinessType.ACCOUNTING_FIRM:
+                if name == "Manager":
+                    role_permissions = sorted(set(role_permissions) | set(ACCOUNTING_PRACTICE_MANAGER_PERMISSIONS))
+                elif name == "Accountant":
+                    role_permissions = sorted(set(role_permissions) | set(ACCOUNTING_PRACTICE_ACCOUNTANT_PERMISSIONS))
             Role.objects.get_or_create(
                 name=name,
-                defaults={"description": description, "permissions": codes},
+                defaults={"description": description, "permissions": role_permissions},
             )
 
 

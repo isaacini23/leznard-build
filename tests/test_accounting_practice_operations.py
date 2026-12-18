@@ -55,6 +55,15 @@ def setup_firm_client(firm_owner, firm, client, client_owner):
     )
 
 
+def test_non_accounting_organizations_do_not_receive_practice_permissions(org_a):
+    with organization_context(org_a.id):
+        create_default_roles(org_a)
+        manager = Role.objects.get(name="Manager")
+        assert "accounting_practice.assignment.manage" not in manager.permissions
+        assert "access.user.invite" not in manager.permissions
+        assert "access.role.manage" not in manager.permissions
+
+
 def add_accountant(firm, email="staff@example.com"):
     staff = User.objects.create_user(email=email, password=PASSWORD, full_name="Practice Accountant")
     Membership.objects.create(user=staff, organization=firm, status=Membership.Status.ACTIVE)
