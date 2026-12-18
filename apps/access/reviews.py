@@ -15,7 +15,7 @@ from apps.access.permissions import ALL
 from apps.access.services import _has_active_membership, get_permissions, has_permission
 from apps.accounting.models import JournalEntry
 from apps.core.tenancy import get_current_org_id, organization_context
-from apps.organizations.models import Membership
+from apps.organizations.models import BusinessType, Membership, Organization
 
 
 def _active_client_grant(firm_id, client_id):
@@ -57,6 +57,8 @@ def request_journal_review(*, client_organization_id, journal_entry_id, assigned
     firm_id = get_current_org_id()
     if firm_id is None or not _has_active_membership(requested_by, firm_id):
         raise PermissionDenied("Select the firm and use an active firm membership.")
+    if not Organization.objects.filter(pk=firm_id, business_type=BusinessType.ACCOUNTING_FIRM).exists():
+        raise PermissionDenied("Journal review workflows are available only to registered accounting firms.")
     if not has_permission(requested_by, "access.role.manage", firm_id):
         raise PermissionDenied("Only a practice manager can create review assignments.")
 
