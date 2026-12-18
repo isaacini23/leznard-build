@@ -29,11 +29,16 @@ class PracticeAssignmentSerializer(serializers.Serializer):
 
 
 def _assignment_payload(item):
+    with organization_context(item.client_organization_id):
+        client_grant = AccountantAccessGrant.objects.filter(
+            accountant_organization_id=item.organization_id
+        ).order_by("-created_at").first()
     return {
         "id": str(item.id),
         "client_organization_id": str(item.client_organization_id),
         "client_organization_name": item.client_organization.name,
         "client_organization_base_currency": item.client_organization.base_currency,
+        "client_grant_status": client_grant.status if client_grant else "revoked",
         "staff_user_id": str(item.staff_id),
         "staff_email": item.staff.email,
         "staff_name": item.staff.full_name,

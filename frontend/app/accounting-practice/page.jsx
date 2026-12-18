@@ -87,7 +87,7 @@ export default function AccountingPracticePage() {
       invitationRows.filter((item) => item.accepted_organization_id && item.grant?.status === 'active').forEach((item) => {
         clientMap.set(item.accepted_organization_id, item);
       });
-      assignmentRows.filter((item) => item.status === 'active').forEach((item) => {
+      assignmentRows.filter((item) => item.status === 'active' && item.client_grant_status === 'active').forEach((item) => {
         const existing = clientMap.get(item.client_organization_id);
         if (existing) {
           clientMap.set(item.client_organization_id, { ...existing, grant: { status: 'active', permissions: [...new Set([...(existing.grant?.permissions || []), ...(item.permissions || [])])] } });
