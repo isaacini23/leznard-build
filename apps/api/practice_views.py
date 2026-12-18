@@ -157,7 +157,6 @@ class AccountingPracticeAssignmentDetailView(APIView):
                 item.status = request.data["status"]
                 if item.status == AccountingPracticeAssignment.Status.REVOKED:
                     item.revoked_by = request.user
-                    from django.utils import timezone
                     item.revoked_at = timezone.now()
                 else:
                     item.revoked_by = None
@@ -305,7 +304,7 @@ class AccountingPracticeReviewDetailView(APIView):
         with transaction.atomic():
             try:
                 item = AccountingPracticeReview.objects.select_for_update().select_related(
-                    "client_organization", "assigned_to", "created_by", "reviewed_by"
+                    "client_organization", "assigned_to", "created_by"
                 ).get(pk=review_id, organization_id=firm_id)
             except AccountingPracticeReview.DoesNotExist:
                 return Response({"detail": "Review item not found."}, status=404)
