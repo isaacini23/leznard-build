@@ -4,7 +4,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 
 from apps.access.models import AccountantAccessGrant, ClientJournalReview, Role, RoleAssignment
 from apps.access.reviews import decide_journal_review, request_journal_review
-from apps.access.services import assign_client_staff, create_default_roles
+from apps.access.services import assign_client_staff, create_default_roles, revoke_client_staff_assignment
 from apps.accounting.models import Account, JournalEntry
 from apps.accounting.services import create_default_chart_of_accounts, create_journal_entry
 from apps.accounts.models import User
@@ -25,11 +25,13 @@ def test_review_requires_assigned_reviewer_and_records_decision_history(org_a):
     owner = _member("review-owner@client.example", org_a)
     manager = _member("review-partner@firm.example", firm)
     reviewer = _member("review-staff@firm.example", firm)
+    replacement_reviewer = _member("review-replacement@firm.example", firm)
     observer = _member("review-observer@firm.example", firm)
     with organization_context(firm.id):
         create_default_roles(firm)
         RoleAssignment.objects.create(user=manager, role=Role.objects.get(name="Administrator"))
         RoleAssignment.objects.create(user=reviewer, role=Role.objects.get(name="Accountant"))
+        RoleAssignment.objects.create(user=replacement_reviewer, role=Role.objects.get(name="Accountant"))
         RoleAssignment.objects.create(user=observer, role=Role.objects.get(name="Accountant"))
     with organization_context(org_a.id):
         grant = AccountantAccessGrant.objects.create(
@@ -50,7 +52,7 @@ def test_review_requires_assigned_reviewer_and_records_decision_history(org_a):
         )
 
     with organization_context(firm.id):
-        assign_client_staff(
+        assignment = assign_client_staff(
             client_organization_id=org_a.id,
             staff_user_id=reviewer.id,
             permissions=["accounting.journal.view"],
@@ -62,6 +64,21 @@ def test_review_requires_assigned_reviewer_and_records_decision_history(org_a):
             assigned_to_id=reviewer.id,
             requested_by=manager,
         )
+        revoke_client_staff_assignment(assignment_id=assignment.id, revoked_by=manager)
+        assign_client_staff(
+            client_organization_id=org_a.id,
+            staff_user_id=replacement_reviewer.id,
+            permissions=["accounting.journal.view"],
+            assigned_by=manager,
+        )
+        review = request_journal_review(
+            client_organization_id=org_a.id,
+            journal_entry_id=journal.id,
+            assigned_to_id=replacement_reviewer.id,
+            requested_by=manager,
+        )
+        assert review.assigned_to_id == replacement_reviewer.id
+        assert "Reassigned from" in review.events.order_by("created_at", "id").last().comment
 
     with organization_context(firm.id):
         with pytest.raises(PermissionDenied):
@@ -74,12 +91,17 @@ def test_review_requires_assigned_reviewer_and_records_decision_history(org_a):
                 review_id=review.id, actor=reviewer,
                 decision=ClientJournalReview.Status.REJECTED, comment="",
             )
+        with pytest.raises(PermissionDenied):
+            decide_journal_review(
+                review_id=review.id, actor=reviewer,
+                decision=ClientJournalReview.Status.APPROVED, comment="Old reviewer",
+            )
         decided = decide_journal_review(
-            review_id=review.id, actor=reviewer,
+            review_id=review.id, actor=replacement_reviewer,
             decision=ClientJournalReview.Status.APPROVED, comment="Reviewed and ready for partner posting.",
         )
         assert decided.status == ClientJournalReview.Status.APPROVED
-        assert decided.events.count() == 2
+        assert decided.events.count() == 3
 
     with organization_context(org_a.id):
         assert JournalEntry.objects.get(pk=journal.id).status == JournalEntry.Status.DRAFT
