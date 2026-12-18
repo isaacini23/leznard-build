@@ -266,6 +266,12 @@ def test_accounting_firm_manager_can_manage_practice_but_only_gets_role_permissi
 
     assert "accounting.practice.manage" in manager_role.permissions
     assert "access.role.manage" not in manager_role.permissions
+    general = Organization.objects.create(
+        name="General Business", business_type=BusinessType.GENERAL_BUSINESS
+    )
+    with organization_context(general.id):
+        create_default_roles(general)
+        assert "accounting.practice.manage" not in Role.objects.get(name="Manager").permissions
     with organization_context(firm.id):
         assignment = assign_client_staff(
             client_organization_id=org_a.id,
