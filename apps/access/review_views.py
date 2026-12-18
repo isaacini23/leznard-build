@@ -68,7 +68,10 @@ class ClientJournalReviewListCreateView(APIView):
         firm_id = get_current_org_id()
         if not firm_id:
             return Response({"detail": "Select your accounting firm first."}, status=400)
-        manager = has_permission(request.user, "access.role.manage", firm_id)
+        manager = (
+            has_permission(request.user, "accounting.practice.manage", firm_id)
+            or has_permission(request.user, "access.role.manage", firm_id)
+        )
         rows = ClientJournalReview.objects.select_related(
             "client_organization", "assigned_to", "requested_by", "decided_by"
         ).prefetch_related("events__actor")

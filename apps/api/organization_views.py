@@ -9,7 +9,7 @@ from rest_framework.views import APIView
 from apps.access.drf import require
 from apps.access.models import Role, RoleAssignment
 from apps.access.permissions import ALL
-from apps.access.services import get_permissions
+from apps.access.services import get_permissions, has_permission
 from apps.audit.services import record_event
 from apps.core.tenancy import get_current_org_id, organization_context
 from apps.organizations.models import BusinessType, BusinessTypeChange, Membership, Organization
@@ -95,6 +95,7 @@ def _member_payload(membership, assignment):
         "status": membership.status,
         "role_id": str(role.id) if role else None,
         "role_name": role.name if role else None,
+        "role_permissions": role.permissions if role else [],
         "joined_at": membership.created_at,
     }
 
@@ -233,12 +234,17 @@ class PlatformOrganizationBusinessTypeView(APIView):
 
 
 class OrganizationMemberListView(APIView):
-    permission_classes = [IsAuthenticated, require("access.role.manage")]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         organization_id = get_current_org_id()
         if organization_id is None:
             return Response({"detail": "Select an organization first."}, status=400)
+        if not (
+            has_permission(request.user, "access.role.manage", organization_id)
+            or has_permission(request.user, "accounting.practice.manage", organization_id)
+        ):
+            return Response({"detail": "Permission denied."}, status=403)
 
         memberships = (
             Membership.objects.filter(organization_id=organization_id)

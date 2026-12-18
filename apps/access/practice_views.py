@@ -45,7 +45,10 @@ class ClientStaffAssignmentListCreateView(APIView):
 
     def get(self, request):
         firm_id = get_current_org_id()
-        if not has_permission(request.user, "access.role.manage", firm_id):
+        if not (
+            has_permission(request.user, "accounting.practice.manage", firm_id)
+            or has_permission(request.user, "access.role.manage", firm_id)
+        ):
             return Response({"detail": "Permission denied."}, status=403)
         rows = ClientStaffAssignment.objects.select_related(
             "client_organization", "staff_user", "assigned_by"
@@ -132,7 +135,10 @@ class AccountingPracticeClientListView(APIView):
         ).exists():
             return Response({"detail": "This endpoint is available only to accounting firms."}, status=403)
 
-        manager = has_permission(request.user, "access.role.manage", firm_id)
+        manager = (
+            has_permission(request.user, "accounting.practice.manage", firm_id)
+            or has_permission(request.user, "access.role.manage", firm_id)
+        )
         with organization_context(firm_id):
             if manager:
                 invitations = list(

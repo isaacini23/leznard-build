@@ -42,7 +42,7 @@ def _reviewer_can_access(reviewer, firm_id, client_id):
         if role is None:
             return False
         firm_permissions = set(role.role.permissions or [])
-        if ALL in firm_permissions or "access.role.manage" in firm_permissions:
+        if ALL in firm_permissions or "access.role.manage" in firm_permissions or "accounting.practice.manage" in firm_permissions:
             return True
         return ClientStaffAssignment.objects.filter(
             organization_id=firm_id,
@@ -59,7 +59,10 @@ def request_journal_review(*, client_organization_id, journal_entry_id, assigned
         raise PermissionDenied("Select the firm and use an active firm membership.")
     if not Organization.objects.filter(pk=firm_id, business_type=BusinessType.ACCOUNTING_FIRM).exists():
         raise PermissionDenied("Journal review workflows are available only to registered accounting firms.")
-    if not has_permission(requested_by, "access.role.manage", firm_id):
+    if not (
+        has_permission(requested_by, "accounting.practice.manage", firm_id)
+        or has_permission(requested_by, "access.role.manage", firm_id)
+    ):
         raise PermissionDenied("Only a practice manager can create review assignments.")
 
     try:
@@ -144,7 +147,10 @@ def decide_journal_review(*, review_id, actor, decision, comment=""):
             ).get(pk=review_id)
         except ClientJournalReview.DoesNotExist:
             raise
-        is_manager = has_permission(actor, "access.role.manage", firm_id)
+        is_manager = (
+            has_permission(actor, "accounting.practice.manage", firm_id)
+            or has_permission(actor, "access.role.manage", firm_id)
+        )
         if review.assigned_to_id != actor.id and not is_manager:
             raise PermissionDenied("Only the assigned reviewer or a practice manager can decide this review.")
         if review.status != ClientJournalReview.Status.PENDING:

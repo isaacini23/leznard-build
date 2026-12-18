@@ -95,8 +95,11 @@ def _accountant_permissions(user, client_organization_id):
             # Firm administrators/managers with role-management authority can
             # supervise every active client engagement. Other staff require an
             # explicit active client assignment.
-            if ALL in firm_permissions or "access.role.manage" in firm_permissions:
+            if ALL in firm_permissions:
                 effective.update(set(grant.permissions))
+                continue
+            if "accounting.practice.manage" in firm_permissions or "access.role.manage" in firm_permissions:
+                effective.update(set(grant.permissions).intersection(firm_permissions))
                 continue
 
             client_assignment = ClientStaffAssignment.objects.filter(
@@ -457,7 +460,10 @@ def assign_client_staff(*, client_organization_id, staff_user_id, permissions, a
         raise PermissionDenied("Client assignments are available only to registered accounting firms.")
     if not _has_active_membership(assigned_by, firm_id):
         raise PermissionDenied("Only active firm members can manage client assignments.")
-    if not has_permission(assigned_by, "access.role.manage", firm_id):
+    if not (
+        has_permission(assigned_by, "accounting.practice.manage", firm_id)
+        or has_permission(assigned_by, "access.role.manage", firm_id)
+    ):
         raise PermissionDenied("You do not have permission to manage practice assignments.")
 
     try:
@@ -526,7 +532,10 @@ def revoke_client_staff_assignment(*, assignment_id, revoked_by):
     firm_id = get_current_org_id()
     if firm_id is None or not _has_active_membership(revoked_by, firm_id):
         raise PermissionDenied("Select the firm and use an active firm membership.")
-    if not has_permission(revoked_by, "access.role.manage", firm_id):
+    if not (
+        has_permission(revoked_by, "accounting.practice.manage", firm_id)
+        or has_permission(revoked_by, "access.role.manage", firm_id)
+    ):
         raise PermissionDenied("You do not have permission to manage practice assignments.")
 
     with transaction.atomic(), organization_context(firm_id):
