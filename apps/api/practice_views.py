@@ -188,6 +188,7 @@ class AccountingPracticeReviewListCreateView(APIView):
         if ALL not in granted and not {
             "accounting_practice.review.view",
             "accounting_practice.review.manage",
+            "accounting_practice.review.decide",
         }.intersection(granted):
             return Response({"detail": "You cannot view the practice review queue."}, status=403)
         rows = AccountingPracticeReview.objects.select_related(
@@ -232,22 +233,21 @@ class AccountingPracticeReviewListCreateView(APIView):
             ).first()
         if journal is None:
             raise serializers.ValidationError({"journal_id": "Choose an existing draft journal in the selected client company."})
+        from django.db import IntegrityError
         try:
-            item = AccountingPracticeReview.objects.create(
-                organization_id=firm_id,
-                client_organization_id=client_id,
-                journal_id=journal.pk,
-                journal_reference=journal.reference,
-                journal_date=journal.entry_date,
-                journal_description=journal.description,
-                assigned_to=reviewer.user,
-                created_by=request.user,
-            )
-        except Exception as exc:
-            from django.db import IntegrityError
-            if isinstance(exc, IntegrityError):
-                raise serializers.ValidationError({"journal_id": "This journal already has an active review record."})
-            raise
+            with transaction.atomic():
+                item = AccountingPracticeReview.objects.create(
+                    organization_id=firm_id,
+                    client_organization_id=client_id,
+                    journal_id=journal.pk,
+                    journal_reference=journal.reference,
+                    journal_date=journal.entry_date,
+                    journal_description=journal.description,
+                    assigned_to=reviewer.user,
+                    created_by=request.user,
+                )
+        except IntegrityError:
+            raise serializers.ValidationError({"journal_id": "This journal already has a review record."})
         record_event(
             actor=request.user,
             action="accounting_practice.review.created",

@@ -384,13 +384,14 @@ class AccountingPracticeReview(TenantModel):
             raise ValidationError({"organization": "Review records must belong to an accounting firm."})
         if self.client_organization_id == self.organization_id:
             raise ValidationError({"client_organization": "A firm cannot review its own client ledger as an external client."})
-        for field, user_id in (("assigned_to", self.assigned_to_id), ("created_by", self.created_by_id)):
-            if user_id and not Membership.objects.filter(
-                organization_id=self.organization_id,
-                user_id=user_id,
-                status=Membership.Status.ACTIVE,
-            ).exists():
-                raise ValidationError({field: "The user must be an active member of this firm."})
+        if self._state.adding:
+            for field, user_id in (("assigned_to", self.assigned_to_id), ("created_by", self.created_by_id)):
+                if user_id and not Membership.objects.filter(
+                    organization_id=self.organization_id,
+                    user_id=user_id,
+                    status=Membership.Status.ACTIVE,
+                ).exists():
+                    raise ValidationError({field: "The user must be an active member of this firm."})
 
     def save(self, *args, **kwargs):
         from apps.core.tenancy import get_current_org_id

@@ -146,6 +146,8 @@ DEFAULT_ROLES = [
             "properties.profitability.view",
             "accounting.journal.view",
             "accounting.journal.post",
+            "accounting_practice.review.view",
+            "accounting_practice.review.decide",
             "accounting.journal.manage",
             "accounting.account.view",
             "accounting.account.manage",
