@@ -28,7 +28,7 @@ Assignment rows inherit TenantModel row-level security. Client grants remain own
 - GET, POST /api/v1/accounting-practice/reviews/
 - POST /api/v1/accounting-practice/reviews/{review_id}/decision/
 
-A practice manager can assign an active client draft journal to an active firm member who has journal-view access to that client. Assigned reviewers can approve or reject; a rejection requires a reason. Review events record the request and decision in the firm tenant. Approval is a review decision only: it does not post the client journal. Posting remains a separate client-tenant action subject to the live client grant, permissions and accounting posting validations. Review data is hidden if the client's grant or the reviewer's assignment is no longer active.
+A practice manager can assign an active client draft journal to an active firm member who has journal-view access to that client. Assigned reviewers can approve or reject; a rejection requires a reason. If a reviewer loses active client access, a practice manager can reassign the pending review to another eligible staff member; the reassignment is recorded in review history. Review events record the request and decision in the firm tenant. Approval is a review decision only: it does not post the client journal. Posting remains a separate client-tenant action subject to the live client grant, permissions and accounting posting validations. Review data is hidden if the client's grant or the reviewer's assignment is no longer active.
 
 ## Bank reconciliation
 
