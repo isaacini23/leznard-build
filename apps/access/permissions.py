@@ -104,7 +104,6 @@ DEFAULT_ROLES = [
             "accounting_practice.review.manage",
             "accounting_practice.review.decide",
             "access.user.invite",
-            "access.role.manage",
             "accounting.journal.post",
             "accounting.period.close",
             "access.role.manage",
