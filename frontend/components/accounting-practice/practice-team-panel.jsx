@@ -97,7 +97,7 @@ export default function PracticeTeamPanel({ firmId, firmPermissions = [], client
           permissions: selectedPermissions,
         },
       });
-      setNotice('Client assignment saved. Staff access is limited by the owner's grant and the staff member\'s firm role.');
+      setNotice("Client assignment saved. Staff access is limited by the owner's grant and the staff member's firm role.");
       setSelectedPermissions([]);
       await load();
       onChanged?.();
