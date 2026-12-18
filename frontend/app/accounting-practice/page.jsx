@@ -213,6 +213,8 @@ export default function AccountingPracticePage() {
     if (!client?.accepted_organization_id || client.grant?.status !== 'active') return;
     setSelectedClient(client);
     setClientWorkspace(null);
+    setBankImportAccountId('');
+    setBankMatchSelections({});
     setClientLoading(true);
     setError('');
     setTab('client');
@@ -238,6 +240,8 @@ export default function AccountingPracticePage() {
       ]);
       const valueAt = (index, fallback = null) => requests[index].status === 'fulfilled' ? requests[index].value : fallback;
       const errors = requests.map((result, index) => result.status === 'rejected' ? ({ index, message: result.reason?.message || 'Request failed' }) : null).filter(Boolean);
+      const bankAccounts = asArray(valueAt(8, []));
+      setBankImportAccountId(bankAccounts[0]?.id || '');
       setClientWorkspace({
         permissions: granted,
         accounts: asArray(valueAt(0, [])),
