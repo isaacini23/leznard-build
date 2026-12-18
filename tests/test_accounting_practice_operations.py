@@ -68,6 +68,10 @@ def test_client_permissions_require_an_active_firm_assignment(user_a, org_a, org
     setup_firm_client(user_a, org_a, org_b, client_owner)
     staff = add_accountant(org_a)
 
+    staff_http = Client()
+    staff_http.force_login(staff)
+    denied = staff_http.get("/api/v1/me/", HTTP_X_ORGANIZATION_ID=str(org_b.id))
+    assert denied.status_code == 403
     with organization_context(org_b.id):
         assert get_permissions(staff) == set()
 

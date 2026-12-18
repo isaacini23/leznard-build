@@ -58,5 +58,5 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.RunPython(add_practice_permissions, remove_practice_permissions),
+        migrations.RunPython(add_practice_permissions, migrations.RunPython.noop),
     ]
