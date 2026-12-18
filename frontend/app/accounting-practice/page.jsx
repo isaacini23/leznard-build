@@ -84,44 +84,48 @@ export default function AccountingPracticePage() {
     try {
       const me = await apiRequest('/me/', { organizationId: organization.id });
       setPermissions(me.permissions || []);
-      try {
-        const rows = await apiRequest('/accountant-invitations/list/', { organizationId: organization.id });
-        const invitationRows = asArray(rows);
-        setInvitations(invitationRows);
-        const activeClients = invitationRows.filter((item) => item.accepted_organization_id && item.grant?.status === 'active');
-        const queueResults = await Promise.allSettled(activeClients.map(async (item) => {
-          const payload = await apiRequest('/journals/?status=draft&page_size=100', { organizationId: item.accepted_organization_id });
-          return asArray(payload).map((journal) => ({ ...journal, clientId: item.accepted_organization_id, clientName: item.accepted_organization_name || 'Client organization', clientPermissions: item.grant?.permissions || [] }));
-        }));
-        setReviewItems(queueResults.flatMap((result) => result.status === 'fulfilled' ? result.value : []));
-        const [membersResult, rolesResult, memberInvitesResult, assignmentsResult, reviewsResult] = await Promise.allSettled([
-          apiRequest('/organization-members/', { organizationId: organization.id }),
-          apiRequest('/roles/', { organizationId: organization.id }),
-          apiRequest('/invitations/', { organizationId: organization.id }),
-          apiRequest('/accounting-practice/assignments/', { organizationId: organization.id }),
-          apiRequest('/accounting-practice/reviews/', { organizationId: organization.id })
-        ]);
-        if (membersResult.status === 'fulfilled') {
-          const rows = asArray(membersResult.value);
-          setTeam(rows);
-          setMemberRoleSelections(Object.fromEntries(rows.map((member) => [member.id, member.role_id || ''])));
-          setTeamError('');
-        } else {
-          setTeam([]);
-          setTeamError(membersResult.reason?.message || 'Your firm role cannot view team membership.');
-        }
-        setRoles(rolesResult.status === 'fulfilled' ? asArray(rolesResult.value) : []);
-        setMemberInvitations(memberInvitesResult.status === 'fulfilled' ? asArray(memberInvitesResult.value) : []);
-        setAssignments(assignmentsResult.status === 'fulfilled' ? asArray(assignmentsResult.value) : []);
-        setReviewTasks(reviewsResult.status === 'fulfilled' ? asArray(reviewsResult.value) : []);
-      } catch (err) {
-        setInvitations([]);
-        setReviewItems([]);
-        setTeam([]);
-        setAssignments([]);
-        setReviewTasks([]);
-        setError(err.message || 'Your firm role cannot view client invitations.');
+      const [invitationResult, clientsResult] = await Promise.allSettled([
+        apiRequest('/accountant-invitations/list/', { organizationId: organization.id }),
+        apiRequest('/accounting-practice/clients/', { organizationId: organization.id })
+      ]);
+      if (clientsResult.status === 'rejected' && invitationResult.status === 'rejected') {
+        throw clientsResult.reason || invitationResult.reason;
       }
+      const clientRows = clientsResult.status === 'fulfilled' ? asArray(clientsResult.value) : [];
+      const pendingInvitations = invitationResult.status === 'fulfilled'
+        ? asArray(invitationResult.value).filter((item) => !item.accepted_organization_id)
+        : [];
+      // Accepted clients come only from the assignment-aware directory. The
+      // invitation endpoint contributes pending invitations, never a broader
+      // accepted-client list for staff who can invite but cannot manage clients.
+      const invitationRows = [...clientRows, ...pendingInvitations];
+      setInvitations(invitationRows);
+      const activeClients = clientRows.filter((item) => item.accepted_organization_id && item.grant?.status === 'active');
+      const queueResults = await Promise.allSettled(activeClients.map(async (item) => {
+        const payload = await apiRequest('/journals/?status=draft&page_size=100', { organizationId: item.accepted_organization_id });
+        return asArray(payload).map((journal) => ({ ...journal, clientId: item.accepted_organization_id, clientName: item.accepted_organization_name || 'Client organization', clientPermissions: item.grant?.permissions || [] }));
+      }));
+      setReviewItems(queueResults.flatMap((result) => result.status === 'fulfilled' ? result.value : []));
+      const [membersResult, rolesResult, memberInvitesResult, assignmentsResult, reviewsResult] = await Promise.allSettled([
+        apiRequest('/organization-members/', { organizationId: organization.id }),
+        apiRequest('/roles/', { organizationId: organization.id }),
+        apiRequest('/invitations/', { organizationId: organization.id }),
+        apiRequest('/accounting-practice/assignments/', { organizationId: organization.id }),
+        apiRequest('/accounting-practice/reviews/', { organizationId: organization.id })
+      ]);
+      if (membersResult.status === 'fulfilled') {
+        const rows = asArray(membersResult.value);
+        setTeam(rows);
+        setMemberRoleSelections(Object.fromEntries(rows.map((member) => [member.id, member.role_id || ''])));
+        setTeamError('');
+      } else {
+        setTeam([]);
+        setTeamError(membersResult.reason?.message || 'Your firm role cannot view team membership.');
+      }
+      setRoles(rolesResult.status === 'fulfilled' ? asArray(rolesResult.value) : []);
+      setMemberInvitations(memberInvitesResult.status === 'fulfilled' ? asArray(memberInvitesResult.value) : []);
+      setAssignments(assignmentsResult.status === 'fulfilled' ? asArray(assignmentsResult.value) : []);
+      setReviewTasks(reviewsResult.status === 'fulfilled' ? asArray(reviewsResult.value) : []);
     } catch (err) {
       setPermissions([]);
       setInvitations([]);
