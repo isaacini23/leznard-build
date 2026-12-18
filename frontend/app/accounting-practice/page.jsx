@@ -90,7 +90,7 @@ export default function AccountingPracticePage() {
       assignmentRows.filter((item) => item.status === 'active').forEach((item) => {
         const existing = clientMap.get(item.client_organization_id);
         if (existing) {
-          existing.grant = { status: 'active', permissions: [...new Set([...(existing.grant?.permissions || []), ...(item.permissions || [])])] };
+          clientMap.set(item.client_organization_id, { ...existing, grant: { status: 'active', permissions: [...new Set([...(existing.grant?.permissions || []), ...(item.permissions || [])])] } });
         } else {
           clientMap.set(item.client_organization_id, {
             id: item.id,
@@ -235,7 +235,7 @@ export default function AccountingPracticePage() {
       const errors = requests.map((result, index) => result.status === 'rejected' ? ({ index, message: result.reason?.message || 'Request failed' }) : null).filter(Boolean);
       setClientWorkspace({
         permissions: granted,
-        currency: selectedClient?.accepted_organization_base_currency || 'NGN',
+        currency: client.accepted_organization_base_currency || 'NGN',
         accounts: asArray(valueAt(0, [])),
         journals: asArray(valueAt(1, [])),
         trialBalance: valueAt(2),
