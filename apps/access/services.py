@@ -23,6 +23,11 @@ def create_default_roles(organization):
                 name=name,
                 defaults={"description": description, "permissions": codes},
             )
+        if organization.business_type == BusinessType.ACCOUNTING_FIRM:
+            manager_role = Role.objects.filter(name="Manager").first()
+            if manager_role and "accounting.practice.manage" not in manager_role.permissions:
+                manager_role.permissions = list(manager_role.permissions or []) + ["accounting.practice.manage"]
+                manager_role.save(update_fields=["permissions", "updated_at"])
 
 
 def _has_active_membership(user, organization_id):
@@ -72,6 +77,7 @@ def _accountant_permissions(user, client_organization_id):
                 accountant_organization__memberships__user=user,
                 accountant_organization__memberships__status=Membership.Status.ACTIVE,
                 status=AccountantAccessGrant.Status.ACTIVE,
+                accountant_organization__business_type=BusinessType.ACCOUNTING_FIRM,
             ).distinct()
         )
 

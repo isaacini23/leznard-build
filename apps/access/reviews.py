@@ -23,6 +23,7 @@ def _active_client_grant(firm_id, client_id):
         return AccountantAccessGrant.objects.filter(
             accountant_organization_id=firm_id,
             status=AccountantAccessGrant.Status.ACTIVE,
+            accountant_organization__business_type=BusinessType.ACCOUNTING_FIRM,
         ).first()
 
 

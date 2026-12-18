@@ -93,7 +93,6 @@ DEFAULT_ROLES = [
             "properties.maintenance.manage",
             "workflows.approval.decide",
             "reports.report.view",
-            "accounting.practice.manage",
             "accounting.account.view",
             "accounting.account.manage",
             "accounting.journal.view",
