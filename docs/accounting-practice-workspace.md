@@ -21,7 +21,7 @@ The accounting-practice assignment API adds firm-owned assignments:
 
 Each assignment belongs to the accounting firm's tenant and identifies a client organization, an active firm member and a permission subset. The selected permissions must be included in the client's active accountant grant and in the staff member's firm role. Firm members with the existing access.role.manage permission can supervise all active client grants; other staff require an active assignment. Effective client permissions are the intersection of the client grant, firm role and client assignment.
 
-Assignment rows inherit TenantModel row-level security. Client grants remain owned by the client tenant. Revoking a grant or staff assignment removes the staff member's effective client access without changing client-company memberships.
+Assignment rows inherit TenantModel row-level security. Client grants remain owned by the client tenant. Revoking a grant or staff assignment removes the staff member's effective client access without changing client-company memberships. Existing non-manager firm staff who previously relied on the old firm-wide grant behavior must receive an explicit assignment before continuing to access that client; no broad automatic backfill is performed because that would recreate the over-broad access this feature is designed to prevent.
 
 ## Journal review workflow
 
