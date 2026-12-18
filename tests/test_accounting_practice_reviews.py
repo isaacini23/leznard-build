@@ -1,4 +1,5 @@
 import pytest
+from django.test import Client
 from django.core.exceptions import PermissionDenied, ValidationError
 
 from apps.access.models import AccountantAccessGrant, ClientJournalReview, Role, RoleAssignment
@@ -31,7 +32,7 @@ def test_review_requires_assigned_reviewer_and_records_decision_history(org_a):
         RoleAssignment.objects.create(user=reviewer, role=Role.objects.get(name="Accountant"))
         RoleAssignment.objects.create(user=observer, role=Role.objects.get(name="Accountant"))
     with organization_context(org_a.id):
-        AccountantAccessGrant.objects.create(
+        grant = AccountantAccessGrant.objects.create(
             accountant_organization=firm,
             permissions=["accounting.journal.view", "accounting.journal.post", "reports.report.view"],
             granted_by=owner,
@@ -82,6 +83,25 @@ def test_review_requires_assigned_reviewer_and_records_decision_history(org_a):
 
     with organization_context(org_a.id):
         assert JournalEntry.objects.get(pk=journal.id).status == JournalEntry.Status.DRAFT
+
+    manager_client = Client()
+    manager_client.force_login(manager)
+    visible_reviews = manager_client.get(
+        "/api/v1/accounting-practice/reviews/",
+        HTTP_X_ORGANIZATION_ID=str(firm.id),
+    )
+    assert visible_reviews.status_code == 200
+    assert len(visible_reviews.json()) == 1
+
+    with organization_context(org_a.id):
+        grant.status = AccountantAccessGrant.Status.REVOKED
+        grant.save(update_fields=["status", "updated_at"])
+    hidden_reviews = manager_client.get(
+        "/api/v1/accounting-practice/reviews/",
+        HTTP_X_ORGANIZATION_ID=str(firm.id),
+    )
+    assert hidden_reviews.status_code == 200
+    assert hidden_reviews.json() == []
 
 
 def test_unassigned_staff_cannot_review_client_journal(org_a):
