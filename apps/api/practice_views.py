@@ -195,7 +195,14 @@ class AccountingPracticeReviewListCreateView(APIView):
             "client_organization", "assigned_to", "created_by", "reviewed_by"
         )
         if ALL not in granted and "accounting_practice.review.manage" not in granted:
-            rows = rows.filter(assigned_to=request.user)
+            assigned_rows = rows.filter(assigned_to=request.user)
+            visible_rows = []
+            for item in assigned_rows:
+                with organization_context(item.client_organization_id):
+                    client_permissions = get_permissions(request.user, item.client_organization_id)
+                if "accounting.journal.view" in client_permissions or ALL in client_permissions:
+                    visible_rows.append(item)
+            rows = visible_rows
         return Response([_review_payload(item) for item in rows])
 
     def post(self, request):
