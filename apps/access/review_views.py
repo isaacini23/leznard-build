@@ -10,7 +10,7 @@ from apps.access.reviews import (
     decide_journal_review,
     request_journal_review,
 )
-from apps.access.services import has_permission
+from apps.access.services import get_permissions, has_permission
 from apps.core.tenancy import get_current_org_id, organization_context
 from apps.organizations.models import Organization
 
@@ -84,6 +84,10 @@ class ClientJournalReviewListCreateView(APIView):
             if _active_client_grant(firm_id, row.client_organization_id) is None:
                 continue
             if not _reviewer_can_access(request.user, firm_id, row.client_organization_id):
+                continue
+            with organization_context(row.client_organization_id):
+                client_permissions = get_permissions(request.user, row.client_organization_id)
+            if "accounting.journal.view" not in client_permissions and "*" not in client_permissions:
                 continue
             visible.append(_payload(row))
         return Response(visible)
