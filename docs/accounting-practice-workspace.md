@@ -11,6 +11,9 @@ Existing organization APIs continue to manage firm membership:
 - GET, POST /api/v1/invitations/
 - POST /api/v1/invitations/{invitation_id}/revoke/
 
+The assignment-aware client directory is available to all active firm members and returns all active-grant clients to practice managers, but only explicitly assigned clients to ordinary staff:
+- GET /api/v1/accounting-practice/clients/
+
 The accounting-practice assignment API adds firm-owned assignments:
 - GET /api/v1/accounting-practice/assignments/
 - POST /api/v1/accounting-practice/assignments/
