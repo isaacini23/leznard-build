@@ -7,6 +7,7 @@ import { Empty, StatePill } from './practice-ui';
 export default function PracticeTeamPanel({ firmId, firmPermissions = [], clients = [], members = [], teamError = '', onChanged }) {
   const [assignments, setAssignments] = useState([]);
   const [roles, setRoles] = useState([]);
+  const [staffInvitations, setStaffInvitations] = useState([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -40,11 +41,14 @@ export default function PracticeTeamPanel({ firmId, firmPermissions = [], client
         ? apiRequest('/accounting-practice/assignments/', { organizationId: firmId })
         : Promise.resolve([]),
       canManageMembers ? apiRequest('/roles/', { organizationId: firmId }) : Promise.resolve([]),
+      canInviteStaff ? apiRequest('/invitations/', { organizationId: firmId }) : Promise.resolve([]),
     ]);
     if (tasks[0].status === 'fulfilled') setAssignments(Array.isArray(tasks[0].value) ? tasks[0].value : tasks[0].value?.results || []);
     else { setAssignments([]); setError(tasks[0].reason?.message || 'Unable to load client assignments.'); }
     if (tasks[1].status === 'fulfilled') setRoles(Array.isArray(tasks[1].value) ? tasks[1].value : tasks[1].value?.results || []);
     else if (canManageMembers) setError(tasks[1].reason?.message || 'Unable to load firm roles.');
+    if (tasks[2].status === 'fulfilled') setStaffInvitations(Array.isArray(tasks[2].value) ? tasks[2].value : tasks[2].value?.results || []);
+    else if (canInviteStaff) setError(tasks[2].reason?.message || 'Unable to load staff invitations.');
   };
 
   useEffect(() => { load(); }, [firmId, firmPermissions.join('|')]);
@@ -140,6 +144,7 @@ export default function PracticeTeamPanel({ firmId, firmPermissions = [], client
       {!members.length ? <Empty title="No team membership data" description="Your role may not include permission to view firm members."/> :
         <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Member</th><th className="px-4 py-3">Role</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Administration</th></tr></thead><tbody className="divide-y divide-slate-100">{members.map((member) => <tr key={member.id}><td className="px-4 py-3"><p className="font-medium">{member.full_name || member.email}</p><p className="text-xs text-slate-500">{member.email}</p></td><td className="px-4 py-3">{canManageMembers ? <select disabled={busy || member.status !== 'active'} value={member.role_id || ''} onChange={(e) => updateMember(member, { role_id: e.target.value })} className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"><option value="" disabled>Select role</option>{roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}</select> : (member.role_name || 'Unassigned')}</td><td className="px-4 py-3"><StatePill value={member.status}/></td><td className="px-4 py-3">{canManageMembers && member.status !== 'removed' && <button disabled={busy} onClick={() => updateMember(member, { status: member.status === 'active' ? 'suspended' : 'active' })} className="text-xs font-semibold text-violet-700 hover:underline">{member.status === 'active' ? 'Suspend' : 'Reactivate'}</button>}</td></tr>)}</tbody></table></div>}
       {!canInviteStaff && <p className="mt-3 text-xs text-slate-500">Your role does not allow staff invitations.</p>}
+      {canInviteStaff && <div className="mt-5 border-t border-slate-100 pt-4"><h3 className="mb-2 text-sm font-semibold">Staff invitations</h3>{!staffInvitations.length ? <p className="text-xs text-slate-500">No staff invitations found.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[500px] text-left text-xs"><thead className="bg-slate-50 uppercase text-slate-500"><tr><th className="px-3 py-2">Email</th><th className="px-3 py-2">Role</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Expires</th></tr></thead><tbody className="divide-y divide-slate-100">{staffInvitations.map((invite) => <tr key={invite.id}><td className="px-3 py-2 font-medium">{invite.email}</td><td className="px-3 py-2">{invite.role || '—'}</td><td className="px-3 py-2"><StatePill value={invite.status}/></td><td className="px-3 py-2">{invite.expires_at ? new Date(invite.expires_at).toLocaleDateString('en-NG') : '—'}</td></tr>)}</tbody></table></div>}</div>}
     </section>
 
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
