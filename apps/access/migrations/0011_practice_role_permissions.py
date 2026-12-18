@@ -26,6 +26,7 @@ def add_practice_permissions(apps, schema_editor):
                 role.save(update_fields=["permissions"])
             elif organization.business_type == "accounting_firm" and role.name == "Accountant":
                 additions = [
+                    "accounting_practice.assignment.view",
                     "accounting_practice.review.view",
                     "accounting_practice.review.decide",
                 ]
