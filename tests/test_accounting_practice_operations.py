@@ -186,3 +186,22 @@ def test_assignment_api_and_review_workflow_leave_client_journal_unposted(user_a
     with organization_context(org_b.id):
         journal.refresh_from_db()
         assert journal.status == JournalEntry.Status.DRAFT
+
+    revoked = firm_client.patch(
+        f"/api/v1/accounting-practice/assignments/{assigned.json()['id']}/",
+        data={"status": "revoked"},
+        content_type="application/json",
+        HTTP_X_ORGANIZATION_ID=str(org_a.id),
+    )
+    assert revoked.status_code == 200, revoked.content
+    no_longer_visible = staff_client.get(
+        "/api/v1/accounting-practice/reviews/",
+        HTTP_X_ORGANIZATION_ID=str(org_a.id),
+    )
+    assert no_longer_visible.status_code == 200
+    assert no_longer_visible.json() == []
+    client_access_revoked = staff_client.get(
+        "/api/v1/me/",
+        HTTP_X_ORGANIZATION_ID=str(org_b.id),
+    )
+    assert client_access_revoked.status_code == 403
