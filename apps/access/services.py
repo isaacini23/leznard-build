@@ -12,7 +12,7 @@ from apps.accounts.models import User
 from apps.core.tenancy import get_current_org_id, organization_context
 from apps.organizations.models import Membership
 
-from .models import AccountantAccessGrant, Invitation, Role, RoleAssignment
+from .models import AccountingPracticeAssignment, AccountantAccessGrant, Invitation, Role, RoleAssignment
 from .permissions import ALL, ACCOUNTANT_GRANTABLE_PERMISSIONS, DEFAULT_ROLES
 
 
@@ -90,11 +90,33 @@ def _accountant_permissions(user, client_organization_id):
             )
         if assignment is None:
             continue
-        firm_permissions = set(assignment.role.permissions)
-        if ALL in firm_permissions:
-            effective.update(grant.permissions)
+        firm_permissions = set(assignment.role.permissions or [])
+        # Firm administrators and designated practice managers may open all
+        # active client engagements. Other staff require an explicit active
+        # client assignment; that assignment can only narrow the client grant.
+        firm_wide_access = (
+            ALL in firm_permissions
+            or "accounting_practice.client_access.view_all" in firm_permissions
+        )
+        if firm_wide_access:
+            allowed = set(grant.permissions or [])
         else:
-            effective.update(set(grant.permissions).intersection(firm_permissions))
+            with organization_context(firm_id):
+                staff_assignment = AccountingPracticeAssignment.objects.filter(
+                    organization_id=firm_id,
+                    client_organization_id=client_organization_id,
+                    staff=user,
+                    status=AccountingPracticeAssignment.Status.ACTIVE,
+                ).first()
+            if staff_assignment is None:
+                continue
+            allowed = set(staff_assignment.permissions or [])
+        if ALL in firm_permissions:
+            effective.update(set(grant.permissions or []).intersection(allowed))
+        else:
+            effective.update(
+                set(grant.permissions or []).intersection(firm_permissions).intersection(allowed)
+            )
     return effective
 
 

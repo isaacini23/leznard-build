@@ -216,3 +216,101 @@ class AccountantAccessGrant(TenantModel):
             self.organization_id = get_current_org_id()
         self.clean()
         return super().save(*args, **kwargs)
+
+
+class AccountingPracticeAssignment(TenantModel):
+    """Firm-owned, client-approved access assignment for one practice staff member."""
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Active"
+        REVOKED = "revoked", "Revoked"
+
+    client_organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.PROTECT,
+        related_name="accounting_practice_assignments",
+    )
+    staff = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="accounting_practice_assignments",
+    )
+    permissions = ArrayField(models.CharField(max_length=100), default=list, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
+    assigned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="accounting_practice_assignments_created",
+    )
+    revoked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="accounting_practice_assignments_revoked",
+        null=True,
+        blank=True,
+    )
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "client_organization", "staff"],
+                name="one_practice_assignment_per_client_staff",
+            )
+        ]
+        indexes = [
+            models.Index(
+                fields=["organization", "client_organization", "status"],
+                name="practice_assign_client_idx",
+            ),
+            models.Index(
+                fields=["organization", "staff", "status"],
+                name="practice_assign_staff_idx",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        from apps.organizations.models import BusinessType, Membership, Organization
+        from apps.access.models import AccountantAccessGrant, RoleAssignment
+        from apps.core.tenancy import organization_context
+
+        firm = Organization.objects.filter(pk=self.organization_id).first()
+        if firm is None or firm.business_type != BusinessType.ACCOUNTING_FIRM:
+            raise ValidationError({"organization": "Assignments must belong to an accounting firm."})
+        if self.client_organization_id == self.organization_id:
+            raise ValidationError({"client_organization": "A firm cannot assign itself as a client."})
+        if not Membership.objects.filter(
+            organization_id=self.organization_id,
+            user_id=self.staff_id,
+            status=Membership.Status.ACTIVE,
+        ).exists():
+            raise ValidationError({"staff": "The staff member must have active membership in this firm."})
+        role_assignment = RoleAssignment.objects.filter(
+            organization_id=self.organization_id,
+            user_id=self.staff_id,
+        ).select_related("role").first()
+        if role_assignment is None:
+            raise ValidationError({"staff": "The staff member must have a firm role before assignment."})
+        with organization_context(self.client_organization_id):
+            grant = AccountantAccessGrant.objects.filter(
+                organization_id=self.client_organization_id,
+                accountant_organization_id=self.organization_id,
+                status=AccountantAccessGrant.Status.ACTIVE,
+            ).first()
+        if grant is None:
+            raise ValidationError({"client_organization": "The client has not granted active access to this firm."})
+        requested = set(self.permissions or [])
+        if not requested or not requested.issubset(set(grant.permissions or [])):
+            raise ValidationError({"permissions": "Choose permissions explicitly approved by the client owner."})
+        role_permissions = set(role_assignment.role.permissions or [])
+        if "*" not in role_permissions and not requested.issubset(role_permissions):
+            raise ValidationError({"permissions": "Assignments cannot exceed the staff member's firm role."})
+
+    def save(self, *args, **kwargs):
+        from apps.core.tenancy import get_current_org_id
+
+        if self.organization_id is None:
+            self.organization_id = get_current_org_id()
+        self.clean()
+        return super().save(*args, **kwargs)
