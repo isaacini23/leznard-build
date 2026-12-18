@@ -9,7 +9,7 @@ from rest_framework.views import APIView
 from apps.access.drf import require
 from apps.access.models import AccountingPracticeAssignment, AccountingPracticeReview, AccountantAccessGrant, RoleAssignment
 from apps.access.permissions import ALL, ACCOUNTANT_GRANTABLE_PERMISSIONS
-from apps.access.services import get_permissions, has_accountant_access
+from apps.access.services import get_permissions
 from apps.audit.services import record_event
 from apps.core.tenancy import get_current_org_id, organization_context
 from apps.organizations.models import BusinessType, Membership, Organization
@@ -226,13 +226,18 @@ class AccountingPracticeReviewListCreateView(APIView):
         reviewer_permissions = set(reviewer_role.role.permissions or []) if reviewer_role else set()
         if ALL not in reviewer_permissions and "accounting_practice.review.decide" not in reviewer_permissions:
             raise serializers.ValidationError({"assigned_to_user_id": "The selected staff member does not have review permission."})
-        if not has_accountant_access(request.user, client_id):
-            raise serializers.ValidationError({"client_organization_id": "The firm does not have active access to this client."})
         with organization_context(client_id):
+            actor_client_permissions = get_permissions(request.user, client_id)
             reviewer_effective_permissions = get_permissions(reviewer.user, client_id)
-            journal = JournalEntry.objects.filter(
-                pk=journal_id, status=JournalEntry.Status.DRAFT
-            ).first()
+            journal = (
+                JournalEntry.objects.filter(
+                    pk=journal_id, status=JournalEntry.Status.DRAFT
+                ).first()
+                if "accounting.journal.view" in actor_client_permissions or ALL in actor_client_permissions
+                else None
+            )
+        if "accounting.journal.view" not in actor_client_permissions and ALL not in actor_client_permissions:
+            raise serializers.ValidationError({"client_organization_id": "The manager needs active client journal-view permission to create a review."})
         if "accounting.journal.view" not in reviewer_effective_permissions and ALL not in reviewer_effective_permissions:
             raise serializers.ValidationError({"assigned_to_user_id": "The reviewer needs an active client assignment with journal-view permission."})
         if journal is None:
