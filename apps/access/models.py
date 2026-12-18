@@ -280,32 +280,33 @@ class AccountingPracticeAssignment(TenantModel):
             raise ValidationError({"organization": "Assignments must belong to an accounting firm."})
         if self.client_organization_id == self.organization_id:
             raise ValidationError({"client_organization": "A firm cannot assign itself as a client."})
-        if not Membership.objects.filter(
-            organization_id=self.organization_id,
-            user_id=self.staff_id,
-            status=Membership.Status.ACTIVE,
-        ).exists():
-            raise ValidationError({"staff": "The staff member must have active membership in this firm."})
-        role_assignment = RoleAssignment.objects.filter(
-            organization_id=self.organization_id,
-            user_id=self.staff_id,
-        ).select_related("role").first()
-        if role_assignment is None:
-            raise ValidationError({"staff": "The staff member must have a firm role before assignment."})
-        with organization_context(self.client_organization_id):
-            grant = AccountantAccessGrant.objects.filter(
-                organization_id=self.client_organization_id,
-                accountant_organization_id=self.organization_id,
-                status=AccountantAccessGrant.Status.ACTIVE,
-            ).first()
-        if grant is None:
-            raise ValidationError({"client_organization": "The client has not granted active access to this firm."})
-        requested = set(self.permissions or [])
-        if not requested or not requested.issubset(set(grant.permissions or [])):
-            raise ValidationError({"permissions": "Choose permissions explicitly approved by the client owner."})
-        role_permissions = set(role_assignment.role.permissions or [])
-        if "*" not in role_permissions and not requested.issubset(role_permissions):
-            raise ValidationError({"permissions": "Assignments cannot exceed the staff member's firm role."})
+        if self.status == self.Status.ACTIVE:
+            if not Membership.objects.filter(
+                organization_id=self.organization_id,
+                user_id=self.staff_id,
+                status=Membership.Status.ACTIVE,
+            ).exists():
+                raise ValidationError({"staff": "The staff member must have active membership in this firm."})
+            role_assignment = RoleAssignment.objects.filter(
+                organization_id=self.organization_id,
+                user_id=self.staff_id,
+            ).select_related("role").first()
+            if role_assignment is None:
+                raise ValidationError({"staff": "The staff member must have a firm role before assignment."})
+            with organization_context(self.client_organization_id):
+                grant = AccountantAccessGrant.objects.filter(
+                    organization_id=self.client_organization_id,
+                    accountant_organization_id=self.organization_id,
+                    status=AccountantAccessGrant.Status.ACTIVE,
+                ).first()
+            if grant is None:
+                raise ValidationError({"client_organization": "The client has not granted active access to this firm."})
+            requested = set(self.permissions or [])
+            if not requested or not requested.issubset(set(grant.permissions or [])):
+                raise ValidationError({"permissions": "Choose permissions explicitly approved by the client owner."})
+            role_permissions = set(role_assignment.role.permissions or [])
+            if "*" not in role_permissions and not requested.issubset(role_permissions):
+                raise ValidationError({"permissions": "Assignments cannot exceed the staff member's firm role."})
 
     def save(self, *args, **kwargs):
         from apps.core.tenancy import get_current_org_id

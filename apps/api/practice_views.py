@@ -131,45 +131,46 @@ class AccountingPracticeAssignmentDetailView(APIView):
 
     def patch(self, request, assignment_id):
         firm_id = get_current_org_id()
-        try:
-            item = AccountingPracticeAssignment.objects.select_for_update().select_related(
-                "client_organization", "staff", "assigned_by"
-            ).get(pk=assignment_id, organization_id=firm_id)
-        except AccountingPracticeAssignment.DoesNotExist:
-            return Response({"detail": "Assignment not found."}, status=404)
-        allowed_fields = {"permissions", "status"}
-        if not request.data or set(request.data.keys()) - allowed_fields:
-            raise serializers.ValidationError("Only permissions and status can be updated.")
-        if "permissions" in request.data:
-            serializer = serializers.ListField(
-                child=serializers.ChoiceField(choices=ACCOUNTANT_GRANTABLE_PERMISSIONS),
-                allow_empty=False,
+        with transaction.atomic():
+            try:
+                item = AccountingPracticeAssignment.objects.select_for_update().select_related(
+                    "client_organization", "staff", "assigned_by"
+                ).get(pk=assignment_id, organization_id=firm_id)
+            except AccountingPracticeAssignment.DoesNotExist:
+                return Response({"detail": "Assignment not found."}, status=404)
+            allowed_fields = {"permissions", "status"}
+            if not request.data or set(request.data.keys()) - allowed_fields:
+                raise serializers.ValidationError("Only permissions and status can be updated.")
+            if "permissions" in request.data:
+                serializer = serializers.ListField(
+                    child=serializers.ChoiceField(choices=ACCOUNTANT_GRANTABLE_PERMISSIONS),
+                    allow_empty=False,
+                )
+                values = serializer.run_validation(request.data["permissions"])
+                item.permissions = sorted(set(values))
+            if "status" in request.data:
+                if request.data["status"] not in AccountingPracticeAssignment.Status.values:
+                    raise serializers.ValidationError({"status": "Choose active or revoked."})
+                item.status = request.data["status"]
+                if item.status == AccountingPracticeAssignment.Status.REVOKED:
+                    item.revoked_by = request.user
+                    from django.utils import timezone
+                    item.revoked_at = timezone.now()
+                else:
+                    item.revoked_by = None
+                    item.revoked_at = None
+            try:
+                item.save()
+            except DjangoValidationError as exc:
+                detail = getattr(exc, "message_dict", None) or getattr(exc, "messages", [str(exc)])
+                raise serializers.ValidationError(detail)
+            record_event(
+                actor=request.user,
+                action="accounting_practice.assignment.updated",
+                description=f"Client access assignment for {item.staff.email} was updated.",
+                object_type="accounting_practice_assignment",
+                object_id=item.id,
+                metadata={"status": item.status, "permissions": item.permissions},
+                request=request,
             )
-            values = serializer.run_validation(request.data["permissions"])
-            item.permissions = sorted(set(values))
-        if "status" in request.data:
-            if request.data["status"] not in AccountingPracticeAssignment.Status.values:
-                raise serializers.ValidationError({"status": "Choose active or revoked."})
-            item.status = request.data["status"]
-            if item.status == AccountingPracticeAssignment.Status.REVOKED:
-                item.revoked_by = request.user
-                from django.utils import timezone
-                item.revoked_at = timezone.now()
-            else:
-                item.revoked_by = None
-                item.revoked_at = None
-        try:
-            item.save()
-        except DjangoValidationError as exc:
-            detail = getattr(exc, "message_dict", None) or getattr(exc, "messages", [str(exc)])
-            raise serializers.ValidationError(detail)
-        record_event(
-            actor=request.user,
-            action="accounting_practice.assignment.updated",
-            description=f"Client access assignment for {item.staff.email} was updated.",
-            object_type="accounting_practice_assignment",
-            object_id=item.id,
-            metadata={"status": item.status, "permissions": item.permissions},
-            request=request,
-        )
-        return Response(_assignment_payload(item))
+            return Response(_assignment_payload(item))

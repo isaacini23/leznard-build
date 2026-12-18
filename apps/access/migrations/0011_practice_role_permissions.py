@@ -18,7 +18,7 @@ def add_practice_permissions(apps, schema_editor):
             cursor.execute("SELECT set_config('app.current_org', %s, true)", [str(organization.pk)])
         roles = Role._base_manager.filter(organization_id=organization.pk)
         for role in roles:
-            if role.name == "Manager":
+            if organization.business_type == "accounting_firm" and role.name == "Manager":
                 role.permissions = sorted(set(role.permissions or []) | set(NEW_PERMISSIONS))
                 role.save(update_fields=["permissions"])
 

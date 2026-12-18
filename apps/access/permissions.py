@@ -254,5 +254,8 @@ ACCOUNTANT_GRANTABLE_PERMISSIONS = [
         "organizations.branch.manage",
         "access.role.manage",
         "access.user.invite",
+        "accounting_practice.assignment.view",
+        "accounting_practice.assignment.manage",
+        "accounting_practice.client_access.view_all",
     }
 ]
