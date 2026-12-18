@@ -306,6 +306,14 @@ class AccountingPracticeReviewDetailView(APIView):
                 return Response({"detail": "Review item not found."}, status=404)
             if not can_manage and item.assigned_to_id != request.user.id:
                 return Response({"detail": "You can only update review items assigned to you."}, status=403)
+            with organization_context(item.client_organization_id):
+                client_permissions = get_permissions(request.user, item.client_organization_id)
+                current_journal = JournalEntry.objects.filter(pk=item.journal_id).first()
+            if "accounting.journal.view" not in client_permissions and ALL not in client_permissions:
+                return Response({"detail": "The client grant or staff assignment no longer allows journal review."}, status=403)
+            if request.data.get("status") == AccountingPracticeReview.Status.APPROVED:
+                if current_journal is None or current_journal.status != JournalEntry.Status.DRAFT:
+                    raise serializers.ValidationError({"status": "Only a journal that is still in draft can receive review approval."})
             if "review_notes" in request.data:
                 notes = request.data["review_notes"]
                 if not isinstance(notes, str) or len(notes) > 4000:
