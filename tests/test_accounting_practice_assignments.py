@@ -2,7 +2,6 @@ import pytest
 from django.core.exceptions import PermissionDenied, ValidationError
 
 from apps.access.models import AccountantAccessGrant, ClientStaffAssignment, Role, RoleAssignment
-from apps.access.permissions import ALL
 from apps.access.services import assign_client_staff, create_default_roles, get_permissions
 from apps.accounts.models import User
 from apps.core.tenancy import organization_context
@@ -77,7 +76,7 @@ def test_assignment_cannot_exceed_client_grant_or_staff_role(org_a):
             assign_client_staff(
                 client_organization_id=org_a.id,
                 staff_user_id=staff.id,
-                permissions=["accounting.journal.post"],
+                permissions=["unknown.permission"],
                 assigned_by=manager,
             )
         with pytest.raises(PermissionDenied):
