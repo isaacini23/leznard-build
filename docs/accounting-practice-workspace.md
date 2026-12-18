@@ -44,7 +44,7 @@ Statement import, exact ledger matching, period validation and reconciliation co
 
 ## Accounting workspace
 
-The dedicated page loads chart of accounts, journals, trial balance, general ledger balances, balance sheet, income statement, cash flow and retained earnings according to the effective client permissions. Financial statements are displayed as tables. Journal posting remains an explicit client-tenant action and is not implied by review approval.
+The dedicated page loads chart of accounts, journals, trial balance, account-level general ledger activity, general ledger balances, balance sheet, income statement, cash flow and retained earnings according to the effective client permissions. The account-level drilldown uses GET /api/v1/reports/general-ledger/?account={account_id}&start={start_date}&end={end_date}. Financial statements are displayed as tables. Journal posting remains an explicit client-tenant action and is not implied by review approval.
 
 ## Security and operational notes
 
