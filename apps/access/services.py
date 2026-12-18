@@ -123,6 +123,12 @@ def _accountant_permissions(user, client_organization_id):
                 effective.update(set(grant.permissions).intersection(firm_permissions))
                 continue
 
+            if not Organization.objects.filter(
+                pk=firm_id,
+                business_type=BusinessType.ACCOUNTING_FIRM,
+            ).exists():
+                continue
+
             client_assignment = ClientStaffAssignment.objects.filter(
                 organization_id=firm_id,
                 client_organization_id=client_organization_id,
