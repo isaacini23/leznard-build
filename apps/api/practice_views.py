@@ -68,7 +68,7 @@ class AccountingPracticeAssignmentListCreateView(APIView):
         ).order_by("client_organization__name", "staff__email")
         if ALL not in granted and "accounting_practice.assignment.manage" not in granted:
             rows = rows.filter(staff=request.user)
-        return Response([_assignment_payload(item) for item in rows])
+        return Response([_assignment_payload(item) for item in list(rows)])
 
     def post(self, request):
         firm_id = get_current_org_id()
@@ -200,7 +200,7 @@ class AccountingPracticeReviewListCreateView(APIView):
             "client_organization", "assigned_to", "created_by", "reviewed_by"
         )
         if ALL not in granted and "accounting_practice.review.manage" not in granted:
-            assigned_rows = rows.filter(assigned_to=request.user)
+            assigned_rows = list(rows.filter(assigned_to=request.user))
             visible_rows = []
             for item in assigned_rows:
                 with organization_context(item.client_organization_id):
