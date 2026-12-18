@@ -77,7 +77,6 @@ def _accountant_permissions(user, client_organization_id):
                 accountant_organization__memberships__user=user,
                 accountant_organization__memberships__status=Membership.Status.ACTIVE,
                 status=AccountantAccessGrant.Status.ACTIVE,
-                accountant_organization__business_type=BusinessType.ACCOUNTING_FIRM,
             ).distinct()
         )
 
