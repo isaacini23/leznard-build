@@ -246,6 +246,26 @@ DEFAULT_ROLES = [
     ),
 ]
 
+ACCOUNTING_PRACTICE_MANAGER_PERMISSIONS = [
+    "accounting_practice.assignment.view",
+    "accounting_practice.assignment.manage",
+    "accounting_practice.client_access.view_all",
+    "accounting_practice.review.view",
+    "accounting_practice.review.manage",
+    "accounting_practice.review.decide",
+    "access.user.invite",
+    "access.role.manage",
+    "accounting.journal.post",
+    "accounting.period.close",
+]
+
+ACCOUNTING_PRACTICE_ACCOUNTANT_PERMISSIONS = [
+    "accounting_practice.assignment.view",
+    "accounting_practice.review.view",
+    "accounting_practice.review.decide",
+]
+
+
 # External accounting firms must never receive company-administration powers
 # through an accountant-client grant. Those remain with the client's own users.
 ACCOUNTANT_GRANTABLE_PERMISSIONS = [
