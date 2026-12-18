@@ -4,6 +4,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.access.models import ClientStaffAssignment
+from apps.audit.services import record_event
 from apps.access.services import (
     assign_client_staff,
     has_permission,
@@ -67,6 +68,19 @@ class ClientStaffAssignmentListCreateView(APIView):
         row = ClientStaffAssignment.objects.select_related(
             "client_organization", "staff_user", "assigned_by"
         ).get(pk=row.pk)
+        record_event(
+            actor=request.user,
+            action="accounting_practice.client_staff.assigned",
+            description=f"{row.staff_user.email} was assigned to {row.client_organization.name}.",
+            object_type="client_staff_assignment",
+            object_id=row.id,
+            metadata={
+                "client_organization_id": str(row.client_organization_id),
+                "staff_user_id": str(row.staff_user_id),
+                "permissions": row.permissions,
+            },
+            request=request,
+        )
         return Response(_payload(row), status=201)
 
 
@@ -86,4 +100,16 @@ class ClientStaffAssignmentRevokeView(APIView):
         row = ClientStaffAssignment.objects.select_related(
             "client_organization", "staff_user", "assigned_by"
         ).get(pk=row.pk)
+        record_event(
+            actor=request.user,
+            action="accounting_practice.client_staff.assignment_revoked",
+            description=f"{row.staff_user.email}'s assignment to {row.client_organization.name} was revoked.",
+            object_type="client_staff_assignment",
+            object_id=row.id,
+            metadata={
+                "client_organization_id": str(row.client_organization_id),
+                "staff_user_id": str(row.staff_user_id),
+            },
+            request=request,
+        )
         return Response(_payload(row))
