@@ -1,17 +1,19 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.utils import timezone
 from rest_framework import serializers, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.access.drf import require
-from apps.access.models import AccountingPracticeAssignment, AccountantAccessGrant, RoleAssignment
+from apps.access.models import AccountingPracticeAssignment, AccountingPracticeReview, AccountantAccessGrant, RoleAssignment
 from apps.access.permissions import ALL, ACCOUNTANT_GRANTABLE_PERMISSIONS
-from apps.access.services import get_permissions
+from apps.access.services import get_permissions, has_accountant_access
 from apps.audit.services import record_event
 from apps.core.tenancy import get_current_org_id, organization_context
 from apps.organizations.models import BusinessType, Membership, Organization
+from apps.accounting.models import JournalEntry
 
 
 class PracticeAssignmentSerializer(serializers.Serializer):
@@ -174,3 +176,167 @@ class AccountingPracticeAssignmentDetailView(APIView):
                 request=request,
             )
             return Response(_assignment_payload(item))
+
+
+
+class AccountingPracticeReviewListCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        firm_id = get_current_org_id()
+        granted = get_permissions(request.user, firm_id)
+        if ALL not in granted and not {
+            "accounting_practice.review.view",
+            "accounting_practice.review.manage",
+        }.intersection(granted):
+            return Response({"detail": "You cannot view the practice review queue."}, status=403)
+        rows = AccountingPracticeReview.objects.select_related(
+            "client_organization", "assigned_to", "created_by", "reviewed_by"
+        )
+        if ALL not in granted and "accounting_practice.review.manage" not in granted:
+            rows = rows.filter(assigned_to=request.user)
+        return Response([_review_payload(item) for item in rows])
+
+    def post(self, request):
+        firm_id = get_current_org_id()
+        granted = get_permissions(request.user, firm_id)
+        if ALL not in granted and "accounting_practice.review.manage" not in granted:
+            return Response({"detail": "You cannot create review assignments."}, status=403)
+        required = {"client_organization_id", "journal_id", "assigned_to_user_id"}
+        if not isinstance(request.data, dict) or not required.issubset(request.data):
+            raise serializers.ValidationError({"detail": "Provide client_organization_id, journal_id and assigned_to_user_id."})
+        try:
+            client_id = serializers.UUIDField().run_validation(request.data["client_organization_id"])
+            journal_id = serializers.UUIDField().run_validation(request.data["journal_id"])
+            reviewer_id = serializers.UUIDField().run_validation(request.data["assigned_to_user_id"])
+        except serializers.ValidationError:
+            raise
+        reviewer = Membership.objects.filter(
+            organization_id=firm_id,
+            user_id=reviewer_id,
+            status=Membership.Status.ACTIVE,
+        ).select_related("user").first()
+        if reviewer is None:
+            raise serializers.ValidationError({"assigned_to_user_id": "Choose an active firm member."})
+        reviewer_role = RoleAssignment.objects.filter(
+            organization_id=firm_id, user_id=reviewer_id
+        ).select_related("role").first()
+        reviewer_permissions = set(reviewer_role.role.permissions or []) if reviewer_role else set()
+        if ALL not in reviewer_permissions and "accounting_practice.review.decide" not in reviewer_permissions:
+            raise serializers.ValidationError({"assigned_to_user_id": "The selected staff member does not have review permission."})
+        if not has_accountant_access(request.user, client_id):
+            raise serializers.ValidationError({"client_organization_id": "The firm does not have active access to this client."})
+        with organization_context(client_id):
+            journal = JournalEntry.objects.filter(
+                pk=journal_id, status=JournalEntry.Status.DRAFT
+            ).first()
+        if journal is None:
+            raise serializers.ValidationError({"journal_id": "Choose an existing draft journal in the selected client company."})
+        try:
+            item = AccountingPracticeReview.objects.create(
+                organization_id=firm_id,
+                client_organization_id=client_id,
+                journal_id=journal.pk,
+                journal_reference=journal.reference,
+                journal_date=journal.entry_date,
+                journal_description=journal.description,
+                assigned_to=reviewer.user,
+                created_by=request.user,
+            )
+        except Exception as exc:
+            from django.db import IntegrityError
+            if isinstance(exc, IntegrityError):
+                raise serializers.ValidationError({"journal_id": "This journal already has an active review record."})
+            raise
+        record_event(
+            actor=request.user,
+            action="accounting_practice.review.created",
+            description=f"Journal review assigned to {reviewer.user.email}.",
+            object_type="accounting_practice_review",
+            object_id=item.id,
+            metadata={"client_organization_id": str(client_id), "journal_id": str(journal_id), "assigned_to": str(reviewer_id)},
+            request=request,
+        )
+        return Response(_review_payload(item), status=status.HTTP_201_CREATED)
+
+
+def _review_payload(item):
+    return {
+        "id": str(item.id),
+        "client_organization_id": str(item.client_organization_id),
+        "client_organization_name": item.client_organization.name,
+        "journal_id": str(item.journal_id),
+        "journal_reference": item.journal_reference,
+        "journal_date": item.journal_date,
+        "journal_description": item.journal_description,
+        "assigned_to_user_id": str(item.assigned_to_id),
+        "assigned_to_name": item.assigned_to.full_name or item.assigned_to.email,
+        "assigned_to_email": item.assigned_to.email,
+        "status": item.status,
+        "review_notes": item.review_notes,
+        "created_by": item.created_by.email,
+        "reviewed_by": item.reviewed_by.email if item.reviewed_by else None,
+        "reviewed_at": item.reviewed_at,
+        "created_at": item.created_at,
+    }
+
+
+class AccountingPracticeReviewDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, review_id):
+        firm_id = get_current_org_id()
+        granted = get_permissions(request.user, firm_id)
+        can_manage = ALL in granted or "accounting_practice.review.manage" in granted
+        can_decide = ALL in granted or "accounting_practice.review.decide" in granted
+        if not can_manage and not can_decide:
+            return Response({"detail": "You cannot update review items."}, status=403)
+        if not request.data or set(request.data.keys()) - {"status", "review_notes"}:
+            raise serializers.ValidationError("Only status and review_notes can be updated.")
+        with transaction.atomic():
+            try:
+                item = AccountingPracticeReview.objects.select_for_update().select_related(
+                    "client_organization", "assigned_to", "created_by", "reviewed_by"
+                ).get(pk=review_id, organization_id=firm_id)
+            except AccountingPracticeReview.DoesNotExist:
+                return Response({"detail": "Review item not found."}, status=404)
+            if not can_manage and item.assigned_to_id != request.user.id:
+                return Response({"detail": "You can only update review items assigned to you."}, status=403)
+            if "review_notes" in request.data:
+                notes = request.data["review_notes"]
+                if not isinstance(notes, str) or len(notes) > 4000:
+                    raise serializers.ValidationError({"review_notes": "Use text up to 4,000 characters."})
+                item.review_notes = notes
+            if "status" in request.data:
+                new_status = request.data["status"]
+                if new_status not in AccountingPracticeReview.Status.values:
+                    raise serializers.ValidationError({"status": "Choose pending, in_review, approved or rejected."})
+                current = item.status
+                valid = (
+                    (current == AccountingPracticeReview.Status.PENDING and new_status == AccountingPracticeReview.Status.IN_REVIEW)
+                    or (current == AccountingPracticeReview.Status.REJECTED and new_status == AccountingPracticeReview.Status.IN_REVIEW)
+                    or (current == AccountingPracticeReview.Status.IN_REVIEW and new_status in {
+                        AccountingPracticeReview.Status.APPROVED,
+                        AccountingPracticeReview.Status.REJECTED,
+                    })
+                )
+                if new_status != current and not valid:
+                    raise serializers.ValidationError({"status": f"Cannot move a review from {current} to {new_status}."})
+                item.status = new_status
+                if new_status in {AccountingPracticeReview.Status.APPROVED, AccountingPracticeReview.Status.REJECTED}:
+                    item.reviewed_by = request.user
+                    item.reviewed_at = timezone.now()
+                elif new_status == AccountingPracticeReview.Status.IN_REVIEW:
+                    item.reviewed_by = None
+                    item.reviewed_at = None
+            item.save()
+            record_event(
+                actor=request.user,
+                action="accounting_practice.review.updated",
+                description=f"Journal review {item.journal_reference or item.journal_id} was updated.",
+                object_type="accounting_practice_review",
+                object_id=item.id,
+                metadata={"status": item.status, "review_notes": item.review_notes},
+                request=request,
+            )
+            return Response(_review_payload(item))

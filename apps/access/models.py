@@ -315,3 +315,87 @@ class AccountingPracticeAssignment(TenantModel):
             self.organization_id = get_current_org_id()
         self.clean()
         return super().save(*args, **kwargs)
+
+
+class AccountingPracticeReview(TenantModel):
+    """A review record owned by the firm; the client journal remains in its tenant."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        IN_REVIEW = "in_review", "In review"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Changes requested"
+
+    client_organization = models.ForeignKey(
+        "organizations.Organization",
+        on_delete=models.PROTECT,
+        related_name="accounting_practice_reviews",
+    )
+    journal_id = models.UUIDField()
+    journal_reference = models.CharField(max_length=50, blank=True)
+    journal_date = models.DateField()
+    journal_description = models.CharField(max_length=255)
+    assigned_to = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="accounting_practice_reviews_assigned",
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="accounting_practice_reviews_created",
+    )
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
+    review_notes = models.TextField(blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="accounting_practice_reviews_decided",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "client_organization", "journal_id"],
+                name="one_practice_review_per_client_journal",
+            )
+        ]
+        indexes = [
+            models.Index(
+                fields=["organization", "status", "created_at"],
+                name="practice_review_status_idx",
+            ),
+            models.Index(
+                fields=["organization", "assigned_to", "status"],
+                name="practice_review_assignee_idx",
+            ),
+        ]
+        ordering = ["status", "-created_at"]
+
+    def clean(self):
+        super().clean()
+        from apps.organizations.models import BusinessType, Membership, Organization
+
+        firm = Organization.objects.filter(pk=self.organization_id).first()
+        if firm is None or firm.business_type != BusinessType.ACCOUNTING_FIRM:
+            raise ValidationError({"organization": "Review records must belong to an accounting firm."})
+        if self.client_organization_id == self.organization_id:
+            raise ValidationError({"client_organization": "A firm cannot review its own client ledger as an external client."})
+        for field, user_id in (("assigned_to", self.assigned_to_id), ("created_by", self.created_by_id)):
+            if user_id and not Membership.objects.filter(
+                organization_id=self.organization_id,
+                user_id=user_id,
+                status=Membership.Status.ACTIVE,
+            ).exists():
+                raise ValidationError({field: "The user must be an active member of this firm."})
+
+    def save(self, *args, **kwargs):
+        from apps.core.tenancy import get_current_org_id
+
+        if self.organization_id is None:
+            self.organization_id = get_current_org_id()
+        self.clean()
+        return super().save(*args, **kwargs)

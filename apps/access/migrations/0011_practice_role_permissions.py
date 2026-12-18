@@ -5,6 +5,9 @@ NEW_PERMISSIONS = [
     "accounting_practice.assignment.view",
     "accounting_practice.assignment.manage",
     "accounting_practice.client_access.view_all",
+    "accounting_practice.review.view",
+    "accounting_practice.review.manage",
+    "accounting_practice.review.decide",
 ]
 
 
@@ -20,6 +23,13 @@ def add_practice_permissions(apps, schema_editor):
         for role in roles:
             if organization.business_type == "accounting_firm" and role.name == "Manager":
                 role.permissions = sorted(set(role.permissions or []) | set(NEW_PERMISSIONS))
+                role.save(update_fields=["permissions"])
+            elif organization.business_type == "accounting_firm" and role.name == "Accountant":
+                additions = [
+                    "accounting_practice.review.view",
+                    "accounting_practice.review.decide",
+                ]
+                role.permissions = sorted(set(role.permissions or []) | set(additions))
                 role.save(update_fields=["permissions"])
 
 
