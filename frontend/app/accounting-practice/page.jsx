@@ -254,7 +254,8 @@ export default function AccountingPracticePage() {
         can('reports.report.view') ? apiRequest(`/reports/retained-earnings/?as_of=${today}`, { organizationId }) : Promise.resolve(null),
         can('banking.account.view') ? apiRequest('/bank-accounts/', { organizationId }) : Promise.resolve([]),
         can('banking.reconciliation.view') ? apiRequest('/bank-transactions/?page_size=100', { organizationId }) : Promise.resolve([]),
-        can('banking.reconciliation.view') ? apiRequest('/bank-reconciliations/?page_size=100', { organizationId }) : Promise.resolve([])
+        can('banking.reconciliation.view') ? apiRequest('/bank-reconciliations/?page_size=100', { organizationId }) : Promise.resolve([]),
+        can('banking.account.view') ? apiRequest('/bank-accounts/balances/', { organizationId }) : Promise.resolve([])
       ]);
       const valueAt = (index, fallback = null) => requests[index].status === 'fulfilled' ? requests[index].value : fallback;
       const errors = requests.map((result, index) => result.status === 'rejected' ? ({ index, message: result.reason?.message || 'Request failed' }) : null).filter(Boolean);
@@ -273,6 +274,7 @@ export default function AccountingPracticePage() {
         bankAccounts: asArray(valueAt(8, [])),
         bankTransactions: asArray(valueAt(9, [])),
         bankReconciliations: asArray(valueAt(10, [])),
+        bankBalances: asArray(valueAt(11, [])),
         errors
       });
     } catch (err) {
@@ -679,7 +681,10 @@ export default function AccountingPracticePage() {
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Client bank reconciliation</h2><p className="mt-1 text-sm text-slate-500">Statement imports, matching and reconciliation are performed inside the selected client's tenant.</p></div>{selectedClient && <span className="rounded-lg bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-800">{selectedClient.accepted_organization_name}</span>}</div>
             {!selectedClient || !clientWorkspace ? <div className="mt-4"><Empty title="Open a client workspace first" description="Banking data is loaded only after opening an active, owner-approved client relationship." /></div> : <>
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">{clientWorkspace.bankAccounts.map((account) => <div key={account.id} className="rounded-xl border border-slate-200 p-4"><p className="font-semibold">{account.name}</p><p className="mt-1 text-xs text-slate-500">{account.bank_name || account.kind} · {account.currency} · Ledger {account.ledger_account_code}</p><p className="mt-2 text-xs text-slate-500">{account.account_number ? `•••• ${account.account_number.slice(-4)}` : 'Cash/bank facility'}</p></div>)}</div>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">{clientWorkspace.bankAccounts.map((account) => {
+                const balance = clientWorkspace.bankBalances.find((item) => item.id === account.id);
+                return <div key={account.id} className="rounded-xl border border-slate-200 p-4"><p className="font-semibold">{account.name}</p><p className="mt-1 text-xs text-slate-500">{account.bank_name || account.kind} · {account.currency} · Ledger {account.ledger_account_code}</p><p className="mt-2 text-xs text-slate-500">{account.account_number ? `•••• ${account.account_number.slice(-4)}` : 'Cash/bank facility'}</p>{balance && <><p className="mt-3 text-lg font-semibold tabular-nums">{balance.base_currency} {Number(balance.ledger_balance_base_currency).toLocaleString()}</p><p className="mt-1 text-[11px] text-slate-500">{balance.unmatched_statement_transactions} unmatched · {balance.matched_not_reconciled_transactions} matched awaiting reconciliation · {balance.draft_reconciliations} open periods</p></>}</div>;
+              })}</div>
               {(clientWorkspace.permissions.includes('banking.statement.import') || clientWorkspace.permissions.includes('*')) && <form onSubmit={importBankStatement} className="mt-5 space-y-3 rounded-xl border border-slate-200 p-4"><h3 className="text-sm font-semibold">Import bank statement</h3><label className="block text-xs font-medium text-slate-600">Bank account<select required value={bankImportAccountId} onChange={(e) => setBankImportAccountId(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"><option value="">Choose account</option>{clientWorkspace.bankAccounts.map((account) => <option key={account.id} value={account.id}>{account.name} · {account.currency}</option>)}</select></label><label className="block text-xs font-medium text-slate-600">CSV statement<textarea required rows={5} value={bankCsvText} onChange={(e) => setBankCsvText(e.target.value)} placeholder={'date,description,amount,reference,id\n2026-01-05,Customer transfer,50000,REF-001,TX-001'} className="mt-1 block w-full rounded-lg border border-slate-300 p-3 font-mono text-xs"/></label><p className="text-[11px] text-slate-500">Use the existing statement import format. Invalid rows are reported by the API and are not silently imported.</p><button disabled={busy || !bankImportAccountId || !bankCsvText.trim()} className="rounded-lg bg-violet-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">Import statement</button></form>}
             </>}
           </div>
