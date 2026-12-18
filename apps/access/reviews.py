@@ -70,16 +70,20 @@ def request_journal_review(*, client_organization_id, journal_entry_id, assigned
     grant = _active_client_grant(firm_id, client_id)
     if grant is None:
         raise ValidationError({"client_organization_id": "The client has no active grant for this firm."})
-    if not _reviewer_can_access(
-        Membership.objects.get(organization_id=firm_id, user_id=reviewer_id, status=Membership.Status.ACTIVE).user,
-        firm_id,
-        client_id,
-    ):
-        raise ValidationError({"assigned_to_id": "The reviewer must be an active firm member with journal-view access to this client."})
+    reviewer_membership = Membership.objects.filter(
+        organization_id=firm_id,
+        user_id=reviewer_id,
+        status=Membership.Status.ACTIVE,
+    ).select_related("user").first()
+    if reviewer_membership is None:
+        raise ValidationError({"assigned_to_id": "Choose an active member of this firm."})
+    reviewer = reviewer_membership.user
+    if not _reviewer_can_access(reviewer, firm_id, client_id):
+        raise ValidationError({"assigned_to_id": "The reviewer must have journal-view access to this client."})
 
     with organization_context(client_id):
         if "accounting.journal.view" not in get_permissions(
-            Membership.objects.get(organization_id=firm_id, user_id=reviewer_id).user,
+            reviewer,
             client_id,
         ):
             raise PermissionDenied("The reviewer does not have effective journal-view permission for this client.")
