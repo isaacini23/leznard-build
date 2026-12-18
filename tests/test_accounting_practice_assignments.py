@@ -1,4 +1,5 @@
 import pytest
+from django.test import Client
 from django.core.exceptions import PermissionDenied, ValidationError
 
 from apps.access.models import AccountantAccessGrant, ClientStaffAssignment, Role, RoleAssignment
@@ -118,3 +119,61 @@ def test_assignment_is_firm_scoped_and_revocation_removes_client_access(org_a, o
 
     with organization_context(org_a.id):
         assert get_permissions(staff, org_a.id) == set()
+
+
+def test_assignment_api_creates_and_lists_firm_scoped_assignments(org_a, org_b):
+    firm = Organization.objects.create(name="API Practice", business_type=BusinessType.ACCOUNTING_FIRM)
+    owner = _member("api-owner@client.example", org_a)
+    manager = _member("api-partner@firm.example", firm)
+    staff = _member("api-staff@firm.example", firm)
+    with organization_context(firm.id):
+        create_default_roles(firm)
+        RoleAssignment.objects.create(user=manager, role=Role.objects.get(name="Administrator"))
+        RoleAssignment.objects.create(user=staff, role=Role.objects.get(name="Accountant"))
+    _grant(org_a, firm, owner, ["accounting.journal.view"])
+
+    manager_client = Client()
+    manager_client.force_login(manager)
+    created = manager_client.post(
+        "/api/v1/accounting-practice/assignments/",
+        data={
+            "client_organization_id": str(org_a.id),
+            "staff_user_id": str(staff.id),
+            "permissions": ["accounting.journal.view"],
+        },
+        content_type="application/json",
+        HTTP_X_ORGANIZATION_ID=str(firm.id),
+    )
+    assert created.status_code == 201
+    assert created.json()["staff_user_id"] == str(staff.id)
+
+    listed = manager_client.get(
+        "/api/v1/accounting-practice/assignments/",
+        HTTP_X_ORGANIZATION_ID=str(firm.id),
+    )
+    assert listed.status_code == 200
+    assert len(listed.json()) == 1
+    assert listed.json()[0]["client_organization_id"] == str(org_a.id)
+
+    staff_client = Client()
+    staff_client.force_login(staff)
+    denied = staff_client.get(
+        "/api/v1/accounting-practice/assignments/",
+        HTTP_X_ORGANIZATION_ID=str(firm.id),
+    )
+    assert denied.status_code == 403
+
+    effective = staff_client.get(
+        "/api/v1/me/",
+        HTTP_X_ORGANIZATION_ID=str(org_a.id),
+    )
+    assert effective.status_code == 200
+    assert "accounting.journal.view" in effective.json()["permissions"]
+    assert "accounting.journal.post" not in effective.json()["permissions"]
+
+    # An unrelated tenant cannot inspect this firm's assignment list.
+    cross_tenant = manager_client.get(
+        "/api/v1/accounting-practice/assignments/",
+        HTTP_X_ORGANIZATION_ID=str(org_b.id),
+    )
+    assert cross_tenant.status_code == 403
