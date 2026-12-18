@@ -18,7 +18,23 @@ export default function AccountingPracticePage() {
   const [invitations, setInvitations] = useState([]);
   const [team, setTeam] = useState([]);
   const [teamError, setTeamError] = useState('');
+  const [roles, setRoles] = useState([]);
+  const [memberInvitations, setMemberInvitations] = useState([]);
+  const [assignments, setAssignments] = useState([]);
   const [reviewItems, setReviewItems] = useState([]);
+  const [reviewTasks, setReviewTasks] = useState([]);
+  const [reviewerSelections, setReviewerSelections] = useState({});
+  const [staffEmail, setStaffEmail] = useState('');
+  const [staffRoleId, setStaffRoleId] = useState('');
+  const [memberRoleSelections, setMemberRoleSelections] = useState({});
+  const [staffInviteToken, setStaffInviteToken] = useState('');
+  const [assignmentClientId, setAssignmentClientId] = useState('');
+  const [assignmentStaffId, setAssignmentStaffId] = useState('');
+  const [assignmentPermissions, setAssignmentPermissions] = useState([]);
+  const [bankCsvText, setBankCsvText] = useState('');
+  const [bankImportAccountId, setBankImportAccountId] = useState('');
+  const [bankReconForm, setBankReconForm] = useState({ start_date: '', end_date: '', statement_closing_balance: '' });
+  const [bankMatchSelections, setBankMatchSelections] = useState({});
   const [selectedClient, setSelectedClient] = useState(null);
   const [clientWorkspace, setClientWorkspace] = useState(null);
   const [clientLoading, setClientLoading] = useState(false);
@@ -57,18 +73,32 @@ export default function AccountingPracticePage() {
           return asArray(payload).map((journal) => ({ ...journal, clientId: item.accepted_organization_id, clientName: item.accepted_organization_name || 'Client organization', clientPermissions: item.grant?.permissions || [] }));
         }));
         setReviewItems(queueResults.flatMap((result) => result.status === 'fulfilled' ? result.value : []));
-        try {
-          const members = await apiRequest('/organization-members/', { organizationId: organization.id });
-          setTeam(asArray(members));
+        const [membersResult, rolesResult, memberInvitesResult, assignmentsResult, reviewsResult] = await Promise.allSettled([
+          apiRequest('/organization-members/', { organizationId: organization.id }),
+          apiRequest('/roles/', { organizationId: organization.id }),
+          apiRequest('/invitations/', { organizationId: organization.id }),
+          apiRequest('/accounting-practice/assignments/', { organizationId: organization.id }),
+          apiRequest('/accounting-practice/reviews/', { organizationId: organization.id })
+        ]);
+        if (membersResult.status === 'fulfilled') {
+          const rows = asArray(membersResult.value);
+          setTeam(rows);
+          setMemberRoleSelections(Object.fromEntries(rows.map((member) => [member.id, member.role_id || ''])));
           setTeamError('');
-        } catch (memberError) {
+        } else {
           setTeam([]);
-          setTeamError(memberError.message || 'Your firm role cannot view team membership.');
+          setTeamError(membersResult.reason?.message || 'Your firm role cannot view team membership.');
         }
+        setRoles(rolesResult.status === 'fulfilled' ? asArray(rolesResult.value) : []);
+        setMemberInvitations(memberInvitesResult.status === 'fulfilled' ? asArray(memberInvitesResult.value) : []);
+        setAssignments(assignmentsResult.status === 'fulfilled' ? asArray(assignmentsResult.value) : []);
+        setReviewTasks(reviewsResult.status === 'fulfilled' ? asArray(reviewsResult.value) : []);
       } catch (err) {
         setInvitations([]);
         setReviewItems([]);
         setTeam([]);
+        setAssignments([]);
+        setReviewTasks([]);
         setError(err.message || 'Your firm role cannot view client invitations.');
       }
     } catch (err) {
@@ -182,7 +212,10 @@ export default function AccountingPracticePage() {
         can('reports.report.view') ? apiRequest(`/reports/income-statement/?start=${yearStart}&end=${today}`, { organizationId }) : Promise.resolve(null),
         can('reports.report.view') ? apiRequest(`/reports/cash-flow/?start=${yearStart}&end=${today}`, { organizationId }) : Promise.resolve(null),
         can('accounting.ledger.view') ? apiRequest(`/reports/account-balances/?as_of=${today}`, { organizationId }) : Promise.resolve(null),
-        can('reports.report.view') ? apiRequest(`/reports/retained-earnings/?as_of=${today}`, { organizationId }) : Promise.resolve(null)
+        can('reports.report.view') ? apiRequest(`/reports/retained-earnings/?as_of=${today}`, { organizationId }) : Promise.resolve(null),
+        can('banking.account.view') ? apiRequest('/bank-accounts/', { organizationId }) : Promise.resolve([]),
+        can('banking.reconciliation.view') ? apiRequest('/bank-transactions/?page_size=100', { organizationId }) : Promise.resolve([]),
+        can('banking.reconciliation.view') ? apiRequest('/bank-reconciliations/?page_size=100', { organizationId }) : Promise.resolve([])
       ]);
       const valueAt = (index, fallback = null) => requests[index].status === 'fulfilled' ? requests[index].value : fallback;
       const errors = requests.map((result, index) => result.status === 'rejected' ? ({ index, message: result.reason?.message || 'Request failed' }) : null).filter(Boolean);
@@ -196,6 +229,9 @@ export default function AccountingPracticePage() {
         cashFlow: valueAt(5),
         accountBalances: valueAt(6),
         retainedEarnings: valueAt(7),
+        bankAccounts: asArray(valueAt(8, [])),
+        bankTransactions: asArray(valueAt(9, [])),
+        bankReconciliations: asArray(valueAt(10, [])),
         errors
       });
     } catch (err) {
@@ -221,6 +257,212 @@ export default function AccountingPracticePage() {
     }
   };
 
+  const createStaffInvitation = async (event) => {
+    event.preventDefault();
+    if (!firm || !staffEmail.trim() || !staffRoleId) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await apiRequest('/invitations/', {
+        method: 'POST', organizationId: firm.id,
+        body: { email: staffEmail.trim(), role: staffRoleId, expires_in_days: 7 }
+      });
+      setStaffInviteToken(result.token || '');
+      setStaffEmail('');
+      setStaffRoleId('');
+      await loadFirm(firm);
+      setNotice(`Staff invitation created for ${result.email}. Copy the one-time token and share it securely.`);
+    } catch (err) {
+      setError(err.message || 'Unable to invite this staff member.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const updateMemberRole = async (member) => {
+    const roleId = memberRoleSelections[member.id];
+    if (!firm || !roleId || roleId === member.role_id) return;
+    setBusy(true);
+    setError('');
+    try {
+      await apiRequest(`/organization-members/${member.id}/`, {
+        method: 'PATCH', organizationId: firm.id, body: { role_id: roleId }
+      });
+      await loadFirm(firm);
+      setNotice(`Updated the firm role for ${member.email}.`);
+    } catch (err) {
+      setError(err.message || 'Unable to update this member role.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createClientAssignment = async (event) => {
+    event.preventDefault();
+    if (!firm || !assignmentClientId || !assignmentStaffId || !assignmentPermissions.length) return;
+    setBusy(true);
+    setError('');
+    try {
+      await apiRequest('/accounting-practice/assignments/', {
+        method: 'POST', organizationId: firm.id,
+        body: {
+          client_organization_id: assignmentClientId,
+          staff_user_id: assignmentStaffId,
+          permissions: assignmentPermissions
+        }
+      });
+      await loadFirm(firm);
+      setNotice('Client assignment saved. The staff member can now access only the assigned permission scope.');
+    } catch (err) {
+      setError(err.message || 'Unable to assign this client to the selected staff member.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const revokeClientAssignment = async (assignment) => {
+    if (!firm || !window.confirm(`Revoke ${assignment.staff_email}'s access to ${assignment.client_organization_name}?`)) return;
+    setBusy(true);
+    setError('');
+    try {
+      await apiRequest(`/accounting-practice/assignments/${assignment.id}/revoke/`, {
+        method: 'POST', organizationId: firm.id
+      });
+      await loadFirm(firm);
+      setNotice('Client assignment revoked.');
+    } catch (err) {
+      setError(err.message || 'Unable to revoke this assignment.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const requestJournalReview = async (journal) => {
+    if (!firm || !selectedReviewClientId || !reviewerSelections[journal.clientId]) return;
+    setBusy(true);
+    setError('');
+    try {
+      await apiRequest('/accounting-practice/reviews/', {
+        method: 'POST', organizationId: firm.id,
+        body: {
+          client_organization_id: journal.clientId,
+          journal_entry_id: journal.id,
+          assigned_to_id: reviewerSelections[journal.clientId]
+        }
+      });
+      await loadFirm(firm);
+      setNotice('Journal review assigned.');
+    } catch (err) {
+      setError(err.message || 'Unable to assign this journal for review.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const decideJournalReview = async (review, decision) => {
+    if (!firm) return;
+    const comment = decision === 'rejected' ? window.prompt('Please provide a reason for rejecting this journal:') : (window.prompt('Optional review comment:') || '');
+    if (decision === 'rejected' && !comment?.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      await apiRequest(`/accounting-practice/reviews/${review.id}/decision/`, {
+        method: 'POST', organizationId: firm.id, body: { decision, comment: comment || '' }
+      });
+      await loadFirm(firm);
+      setNotice(`Review marked ${decision}. This does not post the client journal.`);
+    } catch (err) {
+      setError(err.message || 'Unable to update this journal review.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const importBankStatement = async (event) => {
+    event.preventDefault();
+    if (!selectedClient || !bankImportAccountId || !bankCsvText.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await apiRequest('/bank-transactions/import/', {
+        method: 'POST', organizationId: selectedClient.accepted_organization_id,
+        body: { bank_account_id: bankImportAccountId, csv_text: bankCsvText, filename: 'accounting-practice-statement.csv' }
+      });
+      setBankCsvText('');
+      await openClientWorkspace(selectedClient);
+      setNotice(`Statement import processed: ${result.imported_rows} imported, ${result.rejected_rows} rejected.`);
+    } catch (err) {
+      setError(err.message || 'Unable to import this bank statement.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const matchBankTransaction = async (transaction) => {
+    if (!selectedClient || !clientWorkspace) return;
+    const lineId = bankMatchSelections[transaction.id];
+    if (!lineId) {
+      setError('Select a matching posted journal line first.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await apiRequest(`/bank-transactions/${transaction.id}/match/`, {
+        method: 'POST', organizationId: selectedClient.accepted_organization_id,
+        body: { journal_line_id: lineId }
+      });
+      await openClientWorkspace(selectedClient);
+      setNotice('Bank transaction matched to the selected ledger line.');
+    } catch (err) {
+      setError(err.message || 'Unable to match this bank transaction.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createBankReconciliation = async (event) => {
+    event.preventDefault();
+    if (!selectedClient || !bankImportAccountId || !bankReconForm.start_date || !bankReconForm.end_date || bankReconForm.statement_closing_balance === '') return;
+    setBusy(true);
+    setError('');
+    try {
+      await apiRequest('/bank-reconciliations/', {
+        method: 'POST', organizationId: selectedClient.accepted_organization_id,
+        body: {
+          bank_account_id: bankImportAccountId,
+          start_date: bankReconForm.start_date,
+          end_date: bankReconForm.end_date,
+          statement_closing_balance: bankReconForm.statement_closing_balance
+        }
+      });
+      await openClientWorkspace(selectedClient);
+      setNotice('Bank reconciliation period created.');
+    } catch (err) {
+      setError(err.message || 'Unable to create this reconciliation.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const completeBankReconciliation = async (reconciliation) => {
+    if (!selectedClient) return;
+    if (!window.confirm('Complete this reconciliation? The backend will verify all matching and balance conditions.')) return;
+    setBusy(true);
+    setError('');
+    try {
+      await apiRequest(`/bank-reconciliations/${reconciliation.id}/complete/`, {
+        method: 'POST', organizationId: selectedClient.accepted_organization_id
+      });
+      await openClientWorkspace(selectedClient);
+      setNotice('Bank reconciliation completed.');
+    } catch (err) {
+      setError(err.message || 'Unable to complete this reconciliation.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const copyToken = async () => {
     try {
       await navigator.clipboard.writeText(newToken);
@@ -236,6 +478,7 @@ export default function AccountingPracticePage() {
     { id: 'queue', label: 'Review queue', icon: Activity },
     { id: 'team', label: 'Practice team', icon: Users },
     { id: 'client', label: 'Client accounting', icon: FileText },
+    { id: 'banking', label: 'Bank reconciliation', icon: Activity },
   ];
 
   return <main className="min-h-screen bg-[#f7f7fb] text-slate-900">
