@@ -23,10 +23,19 @@ def create_default_roles(organization):
                 name=name,
                 defaults={"description": description, "permissions": codes},
             )
-        if organization.business_type == BusinessType.ACCOUNTING_FIRM:
-            manager_role = Role.objects.filter(name="Manager").first()
-            if manager_role and "accounting.practice.manage" not in manager_role.permissions:
-                manager_role.permissions = list(manager_role.permissions or []) + ["accounting.practice.manage"]
+        manager_role = Role.objects.filter(name="Manager").first()
+        if manager_role:
+            manager_permissions = list(manager_role.permissions or [])
+            if organization.business_type == BusinessType.ACCOUNTING_FIRM:
+                if "accounting.practice.manage" not in manager_permissions:
+                    manager_permissions.append("accounting.practice.manage")
+            else:
+                manager_permissions = [
+                    code for code in manager_permissions
+                    if code != "accounting.practice.manage"
+                ]
+            if manager_permissions != list(manager_role.permissions or []):
+                manager_role.permissions = manager_permissions
                 manager_role.save(update_fields=["permissions", "updated_at"])
 
 
@@ -103,7 +112,14 @@ def _accountant_permissions(user, client_organization_id):
             if ALL in firm_permissions:
                 effective.update(set(grant.permissions))
                 continue
-            if "accounting.practice.manage" in firm_permissions or "access.role.manage" in firm_permissions:
+            is_accounting_practice_manager = (
+                "accounting.practice.manage" in firm_permissions
+                and Organization.objects.filter(
+                    pk=firm_id,
+                    business_type=BusinessType.ACCOUNTING_FIRM,
+                ).exists()
+            )
+            if is_accounting_practice_manager or "access.role.manage" in firm_permissions:
                 effective.update(set(grant.permissions).intersection(firm_permissions))
                 continue
 

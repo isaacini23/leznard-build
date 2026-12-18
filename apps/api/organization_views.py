@@ -9,7 +9,7 @@ from rest_framework.views import APIView
 from apps.access.drf import require
 from apps.access.models import Role, RoleAssignment
 from apps.access.permissions import ALL
-from apps.access.services import get_permissions, has_permission
+from apps.access.services import create_default_roles, get_permissions, has_permission
 from apps.audit.services import record_event
 from apps.core.tenancy import get_current_org_id, organization_context
 from apps.organizations.models import BusinessType, BusinessTypeChange, Membership, Organization
@@ -147,6 +147,8 @@ class OrganizationProfileView(APIView):
                 except DjangoValidationError as exc:
                     detail = getattr(exc, "message_dict", None) or getattr(exc, "messages", [str(exc)])
                     raise serializers.ValidationError(detail)
+                if organization.business_type != previous_business_type:
+                    create_default_roles(organization)
         if has_business_type and organization.business_type != previous_business_type:
             record_event(
                 actor=request.user,
