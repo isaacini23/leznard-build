@@ -1,8 +1,10 @@
 import pytest
 from django.test import Client
+from django.utils import timezone
+from datetime import timedelta
 from django.core.exceptions import PermissionDenied, ValidationError
 
-from apps.access.models import AccountantAccessGrant, ClientStaffAssignment, Role, RoleAssignment
+from apps.access.models import AccountantAccessGrant, ClientStaffAssignment, Invitation, Role, RoleAssignment
 from apps.access.services import assign_client_staff, create_default_roles, get_permissions
 from apps.accounts.models import User
 from apps.core.tenancy import organization_context
@@ -177,3 +179,71 @@ def test_assignment_api_creates_and_lists_firm_scoped_assignments(org_a, org_b):
         HTTP_X_ORGANIZATION_ID=str(org_b.id),
     )
     assert cross_tenant.status_code == 403
+
+
+def test_practice_client_directory_only_exposes_assigned_clients_to_staff(org_a, org_b):
+    firm = Organization.objects.create(name="Directory Practice", business_type=BusinessType.ACCOUNTING_FIRM)
+    owner_a = _member("directory-owner-a@client.example", org_a)
+    owner_b = _member("directory-owner-b@client.example", org_b)
+    manager = _member("directory-partner@firm.example", firm)
+    staff = _member("directory-staff@firm.example", firm)
+    invite_only = _member("directory-inviter@firm.example", firm)
+    with organization_context(firm.id):
+        create_default_roles(firm)
+        RoleAssignment.objects.create(user=manager, role=Role.objects.get(name="Administrator"))
+        RoleAssignment.objects.create(user=staff, role=Role.objects.get(name="Accountant"))
+        inviter_role = Role.objects.create(name="Invitation only", permissions=["access.user.invite"])
+        RoleAssignment.objects.create(user=invite_only, role=inviter_role)
+        for client, owner, token in (
+            (org_a, owner_a, "a" * 64),
+            (org_b, owner_b, "b" * 64),
+        ):
+            Invitation.objects.create(
+                email=owner.email,
+                kind=Invitation.Kind.ACCOUNTANT_CLIENT,
+                token_hash=token,
+                status=Invitation.Status.ACCEPTED,
+                expires_at=timezone.now() + timedelta(days=5),
+                accepted_by=owner,
+                accepted_organization=client,
+                invited_by=manager,
+            )
+    _grant(org_a, firm, owner_a, ["accounting.journal.view"])
+    _grant(org_b, firm, owner_b, ["accounting.journal.view"])
+
+    with organization_context(firm.id):
+        assign_client_staff(
+            client_organization_id=org_a.id,
+            staff_user_id=staff.id,
+            permissions=["accounting.journal.view"],
+            assigned_by=manager,
+        )
+
+    manager_client = Client()
+    manager_client.force_login(manager)
+    manager_rows = manager_client.get(
+        "/api/v1/accounting-practice/clients/",
+        HTTP_X_ORGANIZATION_ID=str(firm.id),
+    )
+    assert manager_rows.status_code == 200
+    assert {row["accepted_organization_id"] for row in manager_rows.json()} == {
+        str(org_a.id), str(org_b.id)
+    }
+
+    staff_client = Client()
+    staff_client.force_login(staff)
+    staff_rows = staff_client.get(
+        "/api/v1/accounting-practice/clients/",
+        HTTP_X_ORGANIZATION_ID=str(firm.id),
+    )
+    assert staff_rows.status_code == 200
+    assert [row["accepted_organization_id"] for row in staff_rows.json()] == [str(org_a.id)]
+
+    inviter_client = Client()
+    inviter_client.force_login(invite_only)
+    inviter_rows = inviter_client.get(
+        "/api/v1/accounting-practice/clients/",
+        HTTP_X_ORGANIZATION_ID=str(firm.id),
+    )
+    assert inviter_rows.status_code == 200
+    assert inviter_rows.json() == []
