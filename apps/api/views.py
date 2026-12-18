@@ -336,6 +336,9 @@ class AccountantInvitationListView(APIView):
                 "accepted_organization_name": (
                     accepted_organization.name if accepted_organization else None
                 ),
+                "accepted_organization_base_currency": (
+                    accepted_organization.base_currency if accepted_organization else None
+                ),
                 "accepted_organization_business_type": (
                     accepted_organization.business_type if accepted_organization else None
                 ),

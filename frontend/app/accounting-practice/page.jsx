@@ -27,6 +27,10 @@ export default function AccountingPracticePage() {
   const [reviewAssignees, setReviewAssignees] = useState({});
   const [reviewNotes, setReviewNotes] = useState({});
   const [currentUserEmail, setCurrentUserEmail] = useState('');
+  const [selectedLedgerAccountId, setSelectedLedgerAccountId] = useState('');
+  const [ledgerData, setLedgerData] = useState(null);
+  const [ledgerLoading, setLedgerLoading] = useState(false);
+  const [ledgerError, setLedgerError] = useState('');
   const [selectedClient, setSelectedClient] = useState(null);
   const [clientWorkspace, setClientWorkspace] = useState(null);
   const [clientLoading, setClientLoading] = useState(false);
@@ -93,6 +97,7 @@ export default function AccountingPracticePage() {
             accepted_organization_id: item.client_organization_id,
             accepted_organization_name: item.client_organization_name,
             accepted_organization_business_type: '',
+            accepted_organization_base_currency: item.client_organization_base_currency || 'NGN',
             accepted_at: item.created_at,
             grant: { status: 'active', permissions: item.permissions || [] },
           });
@@ -210,8 +215,9 @@ export default function AccountingPracticePage() {
       const me = await apiRequest('/me/', { organizationId });
       const granted = me.permissions || [];
       const can = (code) => granted.includes('*') || granted.includes(code);
-      const today = new Date().toISOString().slice(0, 10);
       const periodStart = reportStart;
+      setLedgerData(null);
+      setSelectedLedgerAccountId('');
       const requests = await Promise.allSettled([
         can('accounting.account.view') ? apiRequest('/accounts/?active=true', { organizationId }) : Promise.resolve([]),
         can('accounting.journal.view') ? apiRequest('/journals/?page_size=100', { organizationId }) : Promise.resolve([]),
@@ -229,6 +235,7 @@ export default function AccountingPracticePage() {
       const errors = requests.map((result, index) => result.status === 'rejected' ? ({ index, message: result.reason?.message || 'Request failed' }) : null).filter(Boolean);
       setClientWorkspace({
         permissions: granted,
+        currency: selectedClient?.accepted_organization_base_currency || 'NGN',
         accounts: asArray(valueAt(0, [])),
         journals: asArray(valueAt(1, [])),
         trialBalance: valueAt(2),
@@ -248,6 +255,22 @@ export default function AccountingPracticePage() {
       setClientLoading(false);
     }
   };
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!selectedClient || !selectedLedgerAccountId || !clientWorkspace?.permissions?.includes('accounting.ledger.view') && !clientWorkspace?.permissions?.includes('*')) {
+      setLedgerData(null);
+      return () => { cancelled = true; };
+    }
+    setLedgerLoading(true);
+    setLedgerError('');
+    apiRequest(`/reports/general-ledger/?account=${encodeURIComponent(selectedLedgerAccountId)}&start=${reportStart}&end=${reportEnd}`, {
+      organizationId: selectedClient.accepted_organization_id,
+    }).then((result) => { if (!cancelled) setLedgerData(result); })
+      .catch((err) => { if (!cancelled) setLedgerError(err.message || 'Unable to load the general ledger.'); })
+      .finally(() => { if (!cancelled) setLedgerLoading(false); });
+    return () => { cancelled = true; };
+  }, [selectedClient?.accepted_organization_id, selectedLedgerAccountId, reportStart, reportEnd, clientWorkspace?.permissions]);
 
   const createReview = async (journal) => {
     const reviewerId = reviewAssignees[`${journal.clientId}:${journal.id}`];
@@ -409,6 +432,7 @@ export default function AccountingPracticePage() {
             <div><h3 className="mb-2 font-semibold">Chart of accounts</h3><div className="overflow-x-auto rounded-xl border border-slate-200"><table className="w-full min-w-[520px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Code</th><th className="px-4 py-3">Account</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Category</th></tr></thead><tbody className="divide-y divide-slate-100">{clientWorkspace.accounts.map((account)=><tr key={account.id}><td className="px-4 py-3">{account.code}</td><td className="px-4 py-3 font-medium">{account.name}</td><td className="px-4 py-3">{account.account_type}</td><td className="px-4 py-3">{account.category}</td></tr>)}</tbody></table></div></div>
             <div><h3 className="mb-2 font-semibold">Journal register</h3><div className="overflow-x-auto rounded-xl border border-slate-200"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-4 py-3">Date</th><th className="px-4 py-3">Reference</th><th className="px-4 py-3">Description</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Action</th></tr></thead><tbody className="divide-y divide-slate-100">{clientWorkspace.journals.map((journal)=><tr key={journal.id}><td className="px-4 py-3 whitespace-nowrap">{date(journal.entry_date)}</td><td className="px-4 py-3">{journal.reference || '—'}</td><td className="px-4 py-3">{journal.description}</td><td className="px-4 py-3"><StatePill value={journal.status}/></td><td className="px-4 py-3">{journal.status === 'draft' && (clientWorkspace.permissions.includes('*') || clientWorkspace.permissions.includes('accounting.journal.post')) ? <button disabled={busy} onClick={()=>postClientJournal(journal)} className="text-xs font-semibold text-violet-700 hover:underline">Post journal</button> : '—'}</td></tr>)}</tbody></table></div></div>
             <div className="grid gap-4 lg:grid-cols-2"><FinancialReportPanel title="Trial balance" data={clientWorkspace.trialBalance} currency={clientWorkspace.currency || 'NGN'}/><FinancialReportPanel title="Balance sheet" data={clientWorkspace.balanceSheet} currency={clientWorkspace.currency || 'NGN'}/><FinancialReportPanel title="Income statement" data={clientWorkspace.incomeStatement} currency={clientWorkspace.currency || 'NGN'}/><FinancialReportPanel title="Cash flow statement" data={clientWorkspace.cashFlow} currency={clientWorkspace.currency || 'NGN'}/><FinancialReportPanel title="Retained earnings" data={clientWorkspace.retainedEarnings} currency={clientWorkspace.currency || 'NGN'}/><FinancialReportPanel title="Account balances" data={clientWorkspace.accountBalances} currency={clientWorkspace.currency || 'NGN'}/></div>
+            {clientWorkspace.permissions.includes('accounting.ledger.view') && <section className="rounded-xl border border-slate-200 bg-white p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">General ledger</h3><p className="mt-1 text-xs text-slate-500">Account-level posted and reversed journal activity for the selected date range.</p></div><select aria-label="Ledger account" value={selectedLedgerAccountId} onChange={(e) => setSelectedLedgerAccountId(e.target.value)} className="min-w-[220px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"><option value="">Select account</option>{clientWorkspace.accounts.map((account) => <option key={account.id} value={account.id}>{account.code} · {account.name}</option>)}</select></div>{ledgerLoading ? <p className="mt-4 text-sm text-slate-500">Loading ledger…</p> : ledgerError ? <p role="alert" className="mt-4 text-sm text-rose-700">{ledgerError}</p> : ledgerData ? <><div className="mt-4 grid gap-3 sm:grid-cols-2"><div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">Opening balance</p><p className="mt-1 font-semibold">{ledgerData.opening_balance} {clientWorkspace.currency}</p></div><div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">Closing balance</p><p className="mt-1 font-semibold">{ledgerData.closing_balance} {clientWorkspace.currency}</p></div></div><div className="mt-4 overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-3 py-2">Date</th><th className="px-3 py-2">Journal</th><th className="px-3 py-2">Description</th><th className="px-3 py-2 text-right">Debit</th><th className="px-3 py-2 text-right">Credit</th><th className="px-3 py-2 text-right">Running balance</th></tr></thead><tbody className="divide-y divide-slate-100">{(ledgerData.entries || []).map((entry, index) => <tr key={entry.journal_id + ':' + index}><td className="px-3 py-2 whitespace-nowrap">{date(entry.date)}</td><td className="px-3 py-2">{entry.reference || entry.journal_id}</td><td className="px-3 py-2">{entry.description}</td><td className="px-3 py-2 text-right tabular-nums">{entry.debit}</td><td className="px-3 py-2 text-right tabular-nums">{entry.credit}</td><td className="px-3 py-2 text-right tabular-nums">{entry.running_balance}</td></tr>)}</tbody></table></div></> : <p className="mt-4 text-sm text-slate-500">Select an account to view its ledger.</p>}</section>}
             {(clientWorkspace.bankAccounts.length || clientWorkspace.bankTransactions.length || clientWorkspace.bankReconciliations.length) > 0 && <section className="rounded-xl border border-slate-200 bg-white p-4"><div className="mb-3"><h3 className="font-semibold">Bank reconciliation overview</h3><p className="mt-1 text-xs text-slate-500">Read-only client bank data. Reconciliation changes remain subject to the client's banking permissions.</p></div><div className="grid gap-3 sm:grid-cols-3"><div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">Bank accounts</p><p className="mt-1 text-xl font-semibold">{clientWorkspace.bankAccounts.length}</p></div><div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">Statement transactions</p><p className="mt-1 text-xl font-semibold">{clientWorkspace.bankTransactions.length}</p></div><div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">Reconciliations</p><p className="mt-1 text-xl font-semibold">{clientWorkspace.bankReconciliations.length}</p></div></div><div className="mt-4 overflow-x-auto"><table className="w-full min-w-[560px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-3 py-2">Bank account</th><th className="px-3 py-2">Bank</th><th className="px-3 py-2">Currency</th><th className="px-3 py-2">Status</th></tr></thead><tbody className="divide-y divide-slate-100">{clientWorkspace.bankAccounts.map((account)=><tr key={account.id}><td className="px-3 py-2 font-medium">{account.name}</td><td className="px-3 py-2">{account.bank_name || '—'}</td><td className="px-3 py-2">{account.currency}</td><td className="px-3 py-2"><StatePill value={account.is_active ? 'active' : 'inactive'}/></td></tr>)}</tbody></table></div><div className="mt-3 text-xs text-slate-500">Unmatched statement lines: {clientWorkspace.bankTransactions.filter((item) => item.status === 'unmatched').length} · Matched lines: {clientWorkspace.bankTransactions.filter((item) => item.status === 'matched').length} · Draft reconciliations: {clientWorkspace.bankReconciliations.filter((item) => item.status === 'draft').length}</div></section>}
             {clientWorkspace.errors?.length > 0 && <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800">Some client accounting data could not be loaded: {clientWorkspace.errors.map((item) => item.message).join('; ')}</div>}
             <p className="text-xs text-slate-500">All data above is fetched from the selected client organisation. Posting remains subject to the client's live grant and backend permissions.</p>

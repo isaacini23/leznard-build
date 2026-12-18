@@ -33,6 +33,7 @@ def _assignment_payload(item):
         "id": str(item.id),
         "client_organization_id": str(item.client_organization_id),
         "client_organization_name": item.client_organization.name,
+        "client_organization_base_currency": item.client_organization.base_currency,
         "staff_user_id": str(item.staff_id),
         "staff_email": item.staff.email,
         "staff_name": item.staff.full_name,

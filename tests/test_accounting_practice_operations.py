@@ -1,6 +1,7 @@
 from datetime import date
 
 import pytest
+from django.core.exceptions import ValidationError
 from django.test import Client
 
 from apps.access.models import (
@@ -87,7 +88,7 @@ def test_assignment_cannot_exceed_client_grant_or_staff_role(user_a, org_a, org_
     staff = add_accountant(org_a)
 
     with organization_context(org_a.id):
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             AccountingPracticeAssignment.objects.create(
                 client_organization=org_b,
                 staff=staff,
