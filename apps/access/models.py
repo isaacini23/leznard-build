@@ -281,6 +281,12 @@ class AccountingPracticeAssignment(TenantModel):
         if self.client_organization_id == self.organization_id:
             raise ValidationError({"client_organization": "A firm cannot assign itself as a client."})
         if self.status == self.Status.ACTIVE:
+            if self._state.adding and not Membership.objects.filter(
+                organization_id=self.organization_id,
+                user_id=self.assigned_by_id,
+                status=Membership.Status.ACTIVE,
+            ).exists():
+                raise ValidationError({"assigned_by": "The assigning user must be an active firm member."})
             if not Membership.objects.filter(
                 organization_id=self.organization_id,
                 user_id=self.staff_id,
