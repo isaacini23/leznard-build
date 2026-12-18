@@ -3,15 +3,18 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.access.models import ClientStaffAssignment
+from apps.access.models import AccountantAccessGrant, ClientStaffAssignment, Invitation
 from apps.audit.services import record_event
 from apps.access.services import (
+    _has_active_membership,
     assign_client_staff,
+    get_permissions,
     has_permission,
     revoke_client_staff_assignment,
 )
 from apps.core.tenancy import get_current_org_id
-from apps.organizations.models import Organization
+from apps.core.tenancy import organization_context
+from apps.organizations.models import BusinessType, Organization
 
 
 def _error(exc):
@@ -113,3 +116,80 @@ class ClientStaffAssignmentRevokeView(APIView):
             request=request,
         )
         return Response(_payload(row))
+
+
+class AccountingPracticeClientListView(APIView):
+    """List all accepted clients for managers and only assigned clients for staff."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        firm_id = get_current_org_id()
+        if not firm_id or not _has_active_membership(request.user, firm_id):
+            return Response({"detail": "An active accounting-firm membership is required."}, status=403)
+        if not Organization.objects.filter(
+            pk=firm_id, business_type=BusinessType.ACCOUNTING_FIRM
+        ).exists():
+            return Response({"detail": "This endpoint is available only to accounting firms."}, status=403)
+
+        manager = has_permission(request.user, "access.role.manage", firm_id)
+        with organization_context(firm_id):
+            if manager:
+                invitations = list(
+                    Invitation.objects.filter(
+                        kind=Invitation.Kind.ACCOUNTANT_CLIENT,
+                        status=Invitation.Status.ACCEPTED,
+                        accepted_organization__isnull=False,
+                    ).select_related("accepted_organization").order_by("accepted_organization__name")
+                )
+                client_ids = {
+                    item.accepted_organization_id for item in invitations
+                }
+            else:
+                assignments = ClientStaffAssignment.objects.filter(
+                    staff_user=request.user,
+                    status=ClientStaffAssignment.Status.ACTIVE,
+                ).select_related("client_organization")
+                client_ids = {item.client_organization_id for item in assignments}
+                invitations = list(
+                    Invitation.objects.filter(
+                        kind=Invitation.Kind.ACCOUNTANT_CLIENT,
+                        accepted_organization_id__in=client_ids,
+                        status=Invitation.Status.ACCEPTED,
+                    ).select_related("accepted_organization")
+                )
+
+        invitation_by_client = {
+            item.accepted_organization_id: item for item in invitations
+        }
+        payload = []
+        for client_id in sorted(client_ids, key=str):
+            with organization_context(client_id):
+                grant = AccountantAccessGrant.objects.filter(
+                    accountant_organization_id=firm_id,
+                    status=AccountantAccessGrant.Status.ACTIVE,
+                ).first()
+                if grant is None:
+                    continue
+                effective = sorted(get_permissions(request.user, client_id))
+                if not effective:
+                    continue
+            organization = Organization.objects.filter(pk=client_id).first()
+            if organization is None:
+                continue
+            invitation = invitation_by_client.get(client_id)
+            payload.append({
+                "id": str(invitation.id if invitation else client_id),
+                "email": invitation.email if invitation else "",
+                "status": Invitation.Status.ACCEPTED,
+                "accepted_at": invitation.accepted_at if invitation else None,
+                "accepted_organization_id": str(client_id),
+                "accepted_organization_name": organization.name,
+                "accepted_organization_business_type": organization.business_type,
+                "grant": {
+                    "id": str(grant.id),
+                    "status": grant.status,
+                    "permissions": effective,
+                },
+            })
+        return Response(payload)

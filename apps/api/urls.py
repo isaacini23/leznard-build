@@ -28,6 +28,7 @@ urlpatterns = [
     path("organizations/current/", organization_views.OrganizationProfileView.as_view()),
     path("organizations/current/business-type-history/", organization_views.BusinessTypeChangeHistoryView.as_view()),
     path("platform/organizations/<uuid:organization_id>/business-type/", organization_views.PlatformOrganizationBusinessTypeView.as_view()),
+    path("accounting-practice/clients/", practice_views.AccountingPracticeClientListView.as_view()),
     path("accounting-practice/assignments/", practice_views.ClientStaffAssignmentListCreateView.as_view()),
     path("accounting-practice/assignments/<uuid:assignment_id>/revoke/", practice_views.ClientStaffAssignmentRevokeView.as_view()),
     path("accounting-practice/reviews/", review_views.ClientJournalReviewListCreateView.as_view()),
