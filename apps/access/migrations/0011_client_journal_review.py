@@ -94,5 +94,6 @@ class Migration(migrations.Migration):
                     to="access.clientjournalreview",
                 )),
             ],
+            options={"ordering": ["created_at", "id"]},
         ),
     ]
