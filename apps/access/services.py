@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.core.tenancy import get_current_org_id, organization_context
-from apps.organizations.models import Membership
+from apps.organizations.models import BusinessType, Membership, Organization
 
 from .models import AccountantAccessGrant, ClientStaffAssignment, Invitation, Role, RoleAssignment
 from .permissions import ALL, ACCOUNTANT_GRANTABLE_PERMISSIONS, DEFAULT_ROLES
@@ -453,6 +453,8 @@ def assign_client_staff(*, client_organization_id, staff_user_id, permissions, a
     firm_id = get_current_org_id()
     if firm_id is None:
         raise PermissionDenied("Select your accounting firm's organization first.")
+    if not Organization.objects.filter(pk=firm_id, business_type=BusinessType.ACCOUNTING_FIRM).exists():
+        raise PermissionDenied("Client assignments are available only to registered accounting firms.")
     if not _has_active_membership(assigned_by, firm_id):
         raise PermissionDenied("Only active firm members can manage client assignments.")
     if not has_permission(assigned_by, "access.role.manage", firm_id):
