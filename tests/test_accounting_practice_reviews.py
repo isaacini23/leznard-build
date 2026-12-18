@@ -24,10 +24,12 @@ def test_review_requires_assigned_reviewer_and_records_decision_history(org_a):
     owner = _member("review-owner@client.example", org_a)
     manager = _member("review-partner@firm.example", firm)
     reviewer = _member("review-staff@firm.example", firm)
+    observer = _member("review-observer@firm.example", firm)
     with organization_context(firm.id):
         create_default_roles(firm)
         RoleAssignment.objects.create(user=manager, role=Role.objects.get(name="Administrator"))
         RoleAssignment.objects.create(user=reviewer, role=Role.objects.get(name="Accountant"))
+        RoleAssignment.objects.create(user=observer, role=Role.objects.get(name="Accountant"))
     with organization_context(org_a.id):
         AccountantAccessGrant.objects.create(
             accountant_organization=firm,
@@ -63,7 +65,12 @@ def test_review_requires_assigned_reviewer_and_records_decision_history(org_a):
     with organization_context(firm.id):
         with pytest.raises(PermissionDenied):
             decide_journal_review(
-                review_id=review.id, actor=manager,
+                review_id=review.id, actor=observer,
+                decision=ClientJournalReview.Status.APPROVED, comment="Not assigned",
+            )
+        with pytest.raises(ValidationError):
+            decide_journal_review(
+                review_id=review.id, actor=reviewer,
                 decision=ClientJournalReview.Status.REJECTED, comment="",
             )
         decided = decide_journal_review(
