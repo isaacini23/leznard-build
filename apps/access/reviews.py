@@ -110,9 +110,15 @@ def request_journal_review(*, client_organization_id, journal_entry_id, assigned
                     "status": ClientJournalReview.Status.PENDING,
                 },
             )
+            reassignment_comment = ""
             if not created:
                 if review.status == ClientJournalReview.Status.PENDING:
-                    raise ValidationError({"journal_entry_id": "This journal already has a pending review."})
+                    if _reviewer_can_access(review.assigned_to, firm_id, client_id):
+                        raise ValidationError({"journal_entry_id": "This journal already has a pending review assigned to an active reviewer."})
+                    reassignment_comment = (
+                        f"Reassigned from {review.assigned_to.email} because the previous reviewer "
+                        "no longer has active access to this client."
+                    )
                 review.assigned_to_id = reviewer_id
                 review.requested_by = requested_by
                 review.status = ClientJournalReview.Status.PENDING
@@ -124,7 +130,7 @@ def request_journal_review(*, client_organization_id, journal_entry_id, assigned
                 review=review,
                 event_type=ClientJournalReviewEvent.EventType.REQUESTED,
                 actor=requested_by,
-                comment="",
+                comment=reassignment_comment,
             )
             return review
     except IntegrityError:
