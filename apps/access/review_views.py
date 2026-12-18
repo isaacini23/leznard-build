@@ -4,7 +4,12 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.access.models import ClientJournalReview, ClientJournalReviewEvent
-from apps.access.reviews import decide_journal_review, request_journal_review
+from apps.access.reviews import (
+    _active_client_grant,
+    _reviewer_can_access,
+    decide_journal_review,
+    request_journal_review,
+)
 from apps.access.services import has_permission
 from apps.core.tenancy import get_current_org_id, organization_context
 from apps.organizations.models import Organization
@@ -72,7 +77,16 @@ class ClientJournalReviewListCreateView(APIView):
         status_filter = request.query_params.get("status")
         if status_filter:
             rows = rows.filter(status=status_filter)
-        return Response([_payload(row) for row in rows])
+        visible = []
+        for row in rows:
+            # A review must not expose client journal details after the owner
+            # revokes the firm's grant or the staff assignment is withdrawn.
+            if _active_client_grant(firm_id, row.client_organization_id) is None:
+                continue
+            if not _reviewer_can_access(request.user, firm_id, row.client_organization_id):
+                continue
+            visible.append(_payload(row))
+        return Response(visible)
 
     def post(self, request):
         try:
