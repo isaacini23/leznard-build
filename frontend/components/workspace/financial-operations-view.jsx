@@ -25,6 +25,7 @@ export default function FinancialOperationsView({ organizationId, moduleId, titl
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [kind, setKind] = useState('sales');
+  const [editingId, setEditingId] = useState('');
   const [doc, setDoc] = useState({ number: '', party: '', date: today(), due: today(), currency: 'NGN', rate: '1', description: '', quantity: '1', price: '0', discount: '0', tax: '0', ledger: '', notes: '' });
   const [payment, setPayment] = useState({ type: 'customer_receipt', date: today(), contact: '', account: '', amount: '', currency: 'NGN', rate: '1', method: 'bank_transfer', reference: '', document: '', allocation: '' });
   const [bank, setBank] = useState({ account: '', filename: 'statement.csv', csv: '' });
@@ -65,10 +66,19 @@ export default function FinancialOperationsView({ organizationId, moduleId, titl
   const expenses = data.accounts.filter((a) => a.category === 'expense' && a.is_active);
   const cash = data.accounts.filter((a) => a.category === 'asset' && (a.account_type === 'cash' || a.account_type === 'bank') && a.is_active);
   const paymentDocs = payment.type === 'customer_receipt' ? data.invoices : data.bills;
-  const openDocs = paymentDocs.filter((d) => d.status === 'posted' && Number(d.amount_due ?? d.total) > 0);
+  const openDocs = paymentDocs.filter((d) => d.status === 'posted' && Number(d.amount_due ?? d.total) > 0 && (payment.type === 'customer_receipt' ? d.customer === payment.contact : d.supplier === payment.contact) && (d.currency || data.currency) === payment.currency);
   const lines = data.journals.flatMap((j) => (j.lines || []).map((line) => ({ ...line, date: j.entry_date, ref: j.reference || j.id })));
 
   const notifyError = (err) => setError(err.message || 'The operation could not be completed.');
+  const editDocument = (item, type) => {
+    const line = (item.lines || [])[0] || {};
+    setKind(type);
+    setEditingId(item.id);
+    setDoc({ number: item.number || '', party: type === 'sales' ? item.customer : item.supplier, date: item.document_date, due: item.due_date, currency: item.currency || data.currency, rate: String(item.exchange_rate || 1), description: line.description || '', quantity: String(line.quantity || 1), price: String(line.unit_price || 0), discount: String(line.discount_amount || 0), tax: String(line.tax_amount || 0), ledger: type === 'sales' ? line.revenue_account : line.expense_account, notes: item.notes || '' });
+    setTab('documents');
+    setMessage('Editing draft ' + item.number + '.');
+    setError('');
+  };
   const saveDocument = async (event) => {
     event.preventDefault(); setBusy(true); setError(''); setMessage('');
     const payload = {
@@ -81,8 +91,10 @@ export default function FinancialOperationsView({ organizationId, moduleId, titl
       }]
     };
     try {
-      await apiRequest(kind === 'sales' ? '/sales-invoices/' : '/purchase-bills/', { method: 'POST', body: payload, organizationId });
-      setMessage('Draft saved. Review it in the register and post it when ready.');
+      const basePath = kind === 'sales' ? '/sales-invoices/' : '/purchase-bills/';
+      await apiRequest(editingId ? basePath + editingId + '/' : basePath, { method: editingId ? 'PATCH' : 'POST', body: payload, organizationId });
+      setMessage(editingId ? 'Draft updated.' : 'Draft saved. Review it in the register and post it when ready.');
+      setEditingId('');
       setDoc({ number: '', party: '', date: today(), due: today(), currency: data.currency, rate: '1', description: '', quantity: '1', price: '0', discount: '0', tax: '0', ledger: '', notes: '' });
       await load();
     } catch (err) { notifyError(err); }
@@ -164,10 +176,10 @@ export default function FinancialOperationsView({ organizationId, moduleId, titl
           <Field label="Discount"><input type="number" min="0" step="any" value={doc.discount} onChange={(e) => setDoc({ ...doc, discount: e.target.value })} className={input} /></Field>
           <Field label="Tax amount"><input type="number" min="0" step="any" value={doc.tax} onChange={(e) => setDoc({ ...doc, tax: e.target.value })} className={input} /></Field>
         </div><Field label="Notes"><textarea rows={2} value={doc.notes} onChange={(e) => setDoc({ ...doc, notes: e.target.value })} className={input} /></Field>
-        <button disabled={busy || !can(kind === 'sales' ? 'sales.invoice.manage' : 'purchases.bill.manage')} className={primary}><Save size={14} /> Save draft</button><p className="text-[11px] text-slate-400">Drafts do not affect the ledger. Posting is a separate permission-controlled action.</p></form>
+        <div className="flex flex-wrap gap-2"><button disabled={busy || !can(kind === 'sales' ? 'sales.invoice.manage' : 'purchases.bill.manage')} className={primary}><Save size={14} /> {editingId ? 'Update draft' : 'Save draft'}</button>{editingId && <button type="button" onClick={() => { setEditingId(''); setDoc({ number: '', party: '', date: today(), due: today(), currency: data.currency, rate: '1', description: '', quantity: '1', price: '0', discount: '0', tax: '0', ledger: '', notes: '' }); }} className={secondary}>Cancel edit</button>}</div><p className="text-[11px] text-slate-400">Drafts do not affect the ledger. Posting is a separate permission-controlled action.</p></form>
       </section>
       <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5"><div className="mb-3 flex items-center justify-between"><h2 className="text-sm font-semibold">Document register</h2><div className="flex gap-1"><button type="button" onClick={() => setKind('sales')} className={secondary}>Sales</button><button type="button" onClick={() => setKind('purchase')} className={secondary}>Purchases</button></div></div>
-        {(kind === 'sales' ? data.invoices : data.bills).length === 0 ? <p className="rounded-lg bg-slate-50 p-5 text-center text-xs text-slate-500">No documents found.</p> : <div className="space-y-2">{(kind === 'sales' ? data.invoices : data.bills).map((item) => <div key={item.id} className="rounded-lg border border-slate-100 p-3"><div className="flex justify-between gap-2"><div><p className="text-xs font-semibold text-slate-800">{item.number}</p><p className="text-[11px] text-slate-500">{item.document_date} · {item.customer_name || item.supplier_name || ''}</p></div><span className="text-[10px] font-semibold uppercase text-slate-500">{item.status}</span></div><div className="mt-2 flex items-center justify-between"><div><p className="text-xs font-semibold">{money(item.total, item.currency)}</p><p className="text-[10px] text-slate-500">Outstanding {money(item.amount_due, item.currency)}</p></div>{item.status === 'draft' && <button type="button" disabled={busy || !can(kind === 'sales' ? 'sales.invoice.post' : 'purchases.bill.post')} onClick={() => postDocument(item, kind)} className={primary}><Send size={12} /> Post</button>}</div></div>)}</div>}
+        {(kind === 'sales' ? data.invoices : data.bills).length === 0 ? <p className="rounded-lg bg-slate-50 p-5 text-center text-xs text-slate-500">No documents found.</p> : <div className="space-y-2">{(kind === 'sales' ? data.invoices : data.bills).map((item) => <div key={item.id} className="rounded-lg border border-slate-100 p-3"><div className="flex justify-between gap-2"><div><p className="text-xs font-semibold text-slate-800">{item.number}</p><p className="text-[11px] text-slate-500">{item.document_date} · {item.customer_name || item.supplier_name || ''}</p></div><span className="text-[10px] font-semibold uppercase text-slate-500">{item.status}</span></div><div className="mt-2 flex items-center justify-between"><div><p className="text-xs font-semibold">{money(item.total, item.currency)}</p><p className="text-[10px] text-slate-500">Outstanding {money(item.amount_due, item.currency)}</p></div>{item.status === 'draft' && <div className="flex gap-1">{(item.lines || []).length <= 1 && <button type="button" onClick={() => editDocument(item, kind)} className={secondary}>Edit</button>}<button type="button" disabled={busy || !can(kind === 'sales' ? 'sales.invoice.post' : 'purchases.bill.post')} onClick={() => postDocument(item, kind)} className={primary}><Send size={12} /> Post</button></div>}</div></div>)}</div>}
       </section>
     </div>}
 
