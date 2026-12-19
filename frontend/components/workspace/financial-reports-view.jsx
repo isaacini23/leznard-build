@@ -564,5 +564,6 @@ export default function FinancialReportsView({ organizationId, permissions = [] 
         {recordsTab === 'journals' && canJournals && <p className="border-t border-slate-100 px-5 py-3 text-[11px] text-slate-500">Showing the first page returned by the existing journal API. Use the journal workflow to create, post or reverse entries.</p>}
       </Panel>}
     </div>
+    </>
   );
 }
