@@ -236,7 +236,7 @@ export default function FinancialReportsView({ organizationId, permissions = [] 
       canReports ? apiRequest(`/reports/balance-sheet/?as_of=${asOf}`, { organizationId }) : Promise.resolve(null),
       canReports ? apiRequest(`/reports/cash-flow/?${params.toString()}`, { organizationId }) : Promise.resolve(null),
       canLedger ? apiRequest(`/reports/account-balances/?as_of=${asOf}`, { organizationId }) : Promise.resolve(null),
-      canAccounts ? apiRequest('/accounts/?active=true', { organizationId }) : Promise.resolve([]),
+      canAccounts ? apiRequest('/accounts/', { organizationId }) : Promise.resolve([]),
       canJournals ? apiRequest('/journals/?page_size=100', { organizationId }) : Promise.resolve([]),
       compare && canReports ? apiRequest(`/reports/comparative-income-statement/?start=${startDate}&end=${endDate}&compare_start=${priorStart}&compare_end=${priorEnd}`, { organizationId }) : Promise.resolve(null),
       compare && canReports ? apiRequest(`/reports/comparative-balance-sheet/?as_of=${asOf}&compare_as_of=${priorEnd}`, { organizationId }) : Promise.resolve(null),
@@ -341,6 +341,7 @@ export default function FinancialReportsView({ organizationId, permissions = [] 
         { section: 'Operating', item: 'Net profit', amount: report.operating?.net_profit },
         { section: 'Operating', item: 'Non-cash adjustments', amount: report.operating?.non_cash_adjustments?.total },
         { section: 'Operating', item: 'Working capital adjustment', amount: report.operating?.working_capital_adjustment },
+        ...(report.operating?.working_capital_changes || []).map((row) => ({ section: 'Working capital', item: row.account_type, opening_balance: row.opening_balance, closing_balance: row.closing_balance, amount: row.cash_flow_adjustment })),
         { section: 'Operating', item: 'Total operating', amount: report.operating?.total },
         ...(report.investing?.accounts || []).map((row) => ({ section: 'Investing', item: row.name, amount: row.net_cash_flow })),
         ...(report.financing?.accounts || []).map((row) => ({ section: 'Financing', item: row.name, amount: row.net_cash_flow })),
@@ -413,8 +414,8 @@ export default function FinancialReportsView({ organizationId, permissions = [] 
 
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto_auto] lg:items-end">
-          <label className="text-xs font-medium text-slate-600">Period start<input type="date" value={startDate} max={endDate} onChange={(event) => setStartDate(event.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800"/></label>
-          <label className="text-xs font-medium text-slate-600">Period end / statement date<input type="date" value={endDate} min={startDate} max={today} onChange={(event) => setEndDate(event.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800"/></label>
+          <label className="text-xs font-medium text-slate-600">Period start<input type="date" required value={startDate} max={endDate} onChange={(event) => setStartDate(event.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800"/></label>
+          <label className="text-xs font-medium text-slate-600">Period end / statement date<input type="date" required value={endDate} min={startDate} max={today} onChange={(event) => setEndDate(event.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800"/></label>
           {canReports && <label className="flex items-center gap-2 pb-2 text-xs font-medium text-slate-600"><input type="checkbox" checked={compare} onChange={(event) => setCompare(event.target.checked)} className="h-4 w-4 rounded border-slate-300 text-violet-700"/> Compare with previous year</label>}
           <p className="pb-2 text-[11px] text-slate-400">Amounts in {currency}</p>
         </div>
