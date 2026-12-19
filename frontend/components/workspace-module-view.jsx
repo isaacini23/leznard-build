@@ -7,6 +7,7 @@ import PropertyManagementView from './property-management-view';
 import RealEstateWorkflows from './workspace/real-estate-workflows';
 import PropertyPerformanceView from './workspace/property-performance-view';
 import FinancialOperationsView from './workspace/financial-operations-view';
+import FinancialReportsView from './workspace/financial-reports-view';
 import { rowsFrom, countFrom, labelFor, cellText } from '../utils/workspace-module';
 
 const MODULE_ENDPOINTS = {
@@ -152,6 +153,9 @@ export default function WorkspaceModuleView({ organizationId, moduleId, title, p
   }
   if (moduleId === 'tenancies' || moduleId === 'rent_mgmt') {
     return <RealEstateWorkflows organizationId={organizationId} moduleId={moduleId} title={title} permissions={permissions} />;
+  }
+  if (moduleId === 'accounting') {
+    return <FinancialReportsView organizationId={organizationId} permissions={permissions} />;
   }
   if (moduleId === 'invoices_bills' || moduleId === 'banking') {
     return <FinancialOperationsView organizationId={organizationId} moduleId={moduleId} title={title} permissions={permissions} />;
