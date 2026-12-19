@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle, ArrowDownRight, ArrowUpRight, BookOpen, Download,
-  FileBarChart, Landmark, RefreshCw, Scale, Wallet
+  FileBarChart, Landmark, Printer, RefreshCw, Scale, Wallet
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 import { rowsFrom } from '../../utils/workspace-module';
@@ -112,6 +112,7 @@ function Table({ columns, rows, empty = 'No records were returned for this perio
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 
@@ -401,18 +402,28 @@ export default function FinancialReportsView({ organizationId, permissions = [] 
   const accountBalanceRows = data.accountBalances?.accounts || [];
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <>
+    <style jsx global>{`
+      @media print {
+        body * { visibility: hidden !important; }
+        #leznard-financial-report, #leznard-financial-report * { visibility: visible !important; }
+        #leznard-financial-report { position: absolute; inset: 0; width: 100%; padding: 24px; background: #fff; }
+        #leznard-financial-report .leznard-no-print { display: none !important; }
+      }
+    `}</style>
+    <div id="leznard-financial-report" className="space-y-5">
+      <div className="leznard-no-print flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2"><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-100 text-violet-700"><FileBarChart size={18}/></span><div><h2 className="text-lg font-semibold text-slate-900">Financial reports</h2><p className="mt-0.5 text-xs text-slate-500">Financial statements and ledger activity for the selected company.</p></div></div>
         </div>
         <div className="flex items-center gap-2">
           <button type="button" onClick={() => setRefreshKey((value) => value + 1)} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><RefreshCw size={14} className={loading ? 'animate-spin' : ''}/> Refresh</button>
+          <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"><Printer size={14}/> Print / Save PDF</button>
           <button type="button" onClick={doExport} disabled={loading || !exportRows().length} className="inline-flex items-center gap-2 rounded-lg bg-violet-700 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-800 disabled:opacity-50"><Download size={14}/> Export CSV</button>
         </div>
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="leznard-no-print rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto_auto] lg:items-end">
           <label className="text-xs font-medium text-slate-600">Period start<input type="date" required value={startDate} max={endDate} onChange={(event) => setStartDate(event.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800"/></label>
           <label className="text-xs font-medium text-slate-600">Period end / statement date<input type="date" required value={endDate} min={startDate} max={today} onChange={(event) => setEndDate(event.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800"/></label>
@@ -424,7 +435,7 @@ export default function FinancialReportsView({ organizationId, permissions = [] 
 
       {error && <div role="alert" className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800"><AlertCircle size={15} className="mt-0.5 shrink-0"/><span>{error}</span></div>}
 
-      <div className="flex gap-1 overflow-x-auto border-b border-slate-200 pb-1">
+      <div className="leznard-no-print flex gap-1 overflow-x-auto border-b border-slate-200 pb-1">
         {tabs.map((tab) => <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} className={`shrink-0 rounded-t-lg px-3 py-2.5 text-xs font-semibold ${activeTab === tab.id ? 'border-b-2 border-violet-700 bg-violet-50 text-violet-800' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'}`}>{tab.label}</button>)}
       </div>
 
