@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle, ArrowDownRight, ArrowUpRight, BookOpen, Download,
   FileBarChart, Landmark, RefreshCw, Scale, Wallet
@@ -27,9 +27,10 @@ function localDate() {
 function previousYear(dateValue) {
   if (!dateValue) return '';
   const [year, month, day] = dateValue.split('-').map(Number);
-  const candidate = new Date(year - 1, month - 1, day);
-  if (candidate.getMonth() !== month - 1) candidate.setDate(0);
-  return candidate.toISOString().slice(0, 10);
+  const previous = year - 1;
+  const lastDay = new Date(previous, month, 0).getDate();
+  const safeDay = Math.min(day, lastDay);
+  return `${previous}-${String(month).padStart(2, '0')}-${String(safeDay).padStart(2, '0')}`;
 }
 
 function moneyValue(value) {
@@ -197,25 +198,29 @@ export default function FinancialReportsView({ organizationId, permissions = [] 
   const [endDate, setEndDate] = useState(today);
   const [compare, setCompare] = useState(false);
   const [activeTab, setActiveTab] = useState(canReports ? 'overview' : 'ledger');
-  const [recordsTab, setRecordsTab] = useState('balances');
+  const [recordsTab, setRecordsTab] = useState(canLedger ? 'balances' : canAccounts ? 'accounts' : 'journals');
   const [currency, setCurrency] = useState('NGN');
   const [data, setData] = useState({});
   const [accounts, setAccounts] = useState([]);
   const [journals, setJournals] = useState([]);
   const [selectedAccount, setSelectedAccount] = useState('');
+  const selectedAccountRef = useRef('');
   const [ledger, setLedger] = useState(null);
   const [loading, setLoading] = useState(false);
   const [ledgerLoading, setLedgerLoading] = useState(false);
   const [error, setError] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
 
-  const tabs = REPORT_TABS.filter((tab) =>
+  const tabs = useMemo(() => REPORT_TABS.filter((tab) =>
     (tab.report && canReports) || (tab.ledger && canLedger) || (tab.records && (canAccounts || canJournals || canLedger))
-  );
+  ), [canReports, canLedger, canAccounts, canJournals]);
 
   useEffect(() => {
     if (!tabs.some((tab) => tab.id === activeTab)) setActiveTab(tabs[0]?.id || 'overview');
-  }, [activeTab, tabs]);
+    if (recordsTab === 'balances' && !canLedger) setRecordsTab(canAccounts ? 'accounts' : 'journals');
+    if (recordsTab === 'accounts' && !canAccounts) setRecordsTab(canLedger ? 'balances' : 'journals');
+    if (recordsTab === 'journals' && !canJournals) setRecordsTab(canLedger ? 'balances' : 'accounts');
+  }, [activeTab, tabs, recordsTab, canLedger, canAccounts, canJournals]);
 
   useEffect(() => {
     if (!organizationId) return;
@@ -259,9 +264,11 @@ export default function FinancialReportsView({ organizationId, permissions = [] 
       };
       setData(nextData);
       if (failures.length) setError(failures.join(' · '));
-      const nextSelected = selectedAccount && accountChoices.some((account) => account.id === selectedAccount)
-        ? selectedAccount
+      const currentSelected = selectedAccountRef.current;
+      const nextSelected = currentSelected && accountChoices.some((account) => account.id === currentSelected)
+        ? currentSelected
         : (accountChoices[0]?.id || '');
+      selectedAccountRef.current = nextSelected;
       setSelectedAccount(nextSelected);
       if (canLedger && nextSelected) {
         setLedgerLoading(true);
@@ -289,6 +296,7 @@ export default function FinancialReportsView({ organizationId, permissions = [] 
 
   const reloadLedger = async (accountId) => {
     if (!organizationId || !accountId || !canLedger) return;
+    selectedAccountRef.current = accountId;
     setSelectedAccount(accountId);
     setLedgerLoading(true);
     try {
@@ -388,7 +396,6 @@ export default function FinancialReportsView({ organizationId, permissions = [] 
   ];
 
   const reportPeriod = `${startDate} to ${endDate}`;
-  const trialRows = (data.trial?.rows || []).map((row) => ({ ...row, debit: formatMoney(row.debit, currency), credit: formatMoney(row.credit, currency) }));
   const ledgerEntries = ledger?.entries || [];
   const accountBalanceRows = data.accountBalances?.accounts || [];
 
