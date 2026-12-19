@@ -112,7 +112,6 @@ function Table({ columns, rows, empty = 'No records were returned for this perio
         </tbody>
       </table>
     </div>
-    </>
   );
 }
 
