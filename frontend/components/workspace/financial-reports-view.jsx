@@ -412,11 +412,11 @@ export default function FinancialReportsView({ organizationId, permissions = [] 
       }
     `}</style>
     <div id="leznard-financial-report" className="space-y-5">
-      <div className="leznard-no-print flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2"><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-100 text-violet-700"><FileBarChart size={18}/></span><div><h2 className="text-lg font-semibold text-slate-900">Financial reports</h2><p className="mt-0.5 text-xs text-slate-500">Financial statements and ledger activity for the selected company.</p></div></div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="leznard-no-print flex items-center gap-2">
           <button type="button" onClick={() => setRefreshKey((value) => value + 1)} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><RefreshCw size={14} className={loading ? 'animate-spin' : ''}/> Refresh</button>
           <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"><Printer size={14}/> Print / Save PDF</button>
           <button type="button" onClick={doExport} disabled={loading || !exportRows().length} className="inline-flex items-center gap-2 rounded-lg bg-violet-700 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-800 disabled:opacity-50"><Download size={14}/> Export CSV</button>
