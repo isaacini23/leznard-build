@@ -17,7 +17,7 @@ export const MODULE_PERMISSIONS = {
       maintenance: ['properties.maintenance.view'],
       invoices_bills: ['sales.invoice.view', 'purchases.bill.view'],
       banking: ['banking.account.view', 'banking.reconciliation.view'],
-      accounting: ['accounting.account.view', 'accounting.journal.view', 'accounting.ledger.view'],
+      accounting: ['accounting.account.view', 'accounting.journal.view', 'accounting.ledger.view', 'reports.report.view'],
       projects: ['construction.project.view'],
       boq_wbs: ['construction.project.view'],
       materials_stores: ['inventory.item.view', 'inventory.store.view', 'inventory.stock.view'],
