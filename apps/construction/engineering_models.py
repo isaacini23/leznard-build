@@ -541,6 +541,11 @@ class DrainageRecord(EngineeringRecordBase):
             self.start_chainage_m < 0 or self.end_chainage_m <= self.start_chainage_m
         ):
             raise ValidationError({"end_chainage_m": "End chainage must exceed a non-negative start chainage."})
+        if self.road_section_id and self.start_chainage_m is not None and (
+            self.start_chainage_m < self.road_section.start_chainage_m
+            or self.end_chainage_m > self.road_section.end_chainage_m
+        ):
+            raise ValidationError({"start_chainage_m": "Drainage chainage must fall within the selected road section."})
         if self.length_m is not None and self.length_m <= 0:
             raise ValidationError({"length_m": "Length must be greater than zero."})
         if self.drainage_type == self.DrainageType.PIPE_CULVERT and (self.diameter_mm is None or self.diameter_mm <= 0):
