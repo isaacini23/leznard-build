@@ -73,10 +73,10 @@ function Field({ field, form, setForm, sites, sections, locations }) {
   </label>;
 }
 
-function RecordTable({ title, data, columns }) {
+function RecordTable({ title, data, columns, onEdit }) {
   return <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
     <div className="border-b border-slate-100 px-4 py-3"><h3 className="text-sm font-semibold text-slate-800">{title}</h3></div>
-    {data.length ? <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-left text-xs"><thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500"><tr>{columns.map((c) => <th key={c.key} className="px-3 py-2.5">{c.label}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{data.map((item) => <tr key={item.id}>{columns.map((c) => <td key={c.key} className="px-3 py-2.5 text-slate-700">{c.render ? c.render(item) : (item[c.key] ?? '—')}</td>)}</tr>)}</tbody></table></div> : <p className="px-4 py-6 text-xs text-slate-400">No records have been added yet.</p>}
+    {data.length ? <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-left text-xs"><thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500"><tr>{columns.map((c) => <th key={c.key} className="px-3 py-2.5">{c.label}</th>)}{onEdit && <th className="px-3 py-2.5">Action</th>}</tr></thead><tbody className="divide-y divide-slate-100">{data.map((item) => <tr key={item.id}>{columns.map((c) => <td key={c.key} className="px-3 py-2.5 text-slate-700">{c.render ? c.render(item) : (item[c.key] ?? '—')}</td>)}{onEdit && <td className="px-3 py-2.5"><button type="button" onClick={() => onEdit(item)} className="font-medium text-violet-700 hover:underline">Edit</button></td>}</tr>)}</tbody></table></div> : <p className="px-4 py-6 text-xs text-slate-400">No records have been added yet.</p>}
   </section>;
 }
 
@@ -92,6 +92,7 @@ export default function EngineeringTechnicalRecordsView({ organizationId, permis
   const [records, setRecords] = useState({ earthworks: [], pavement: [], bridges: [], drainage: [], wbs: [], packages: [], alignments: [] });
   const [forms, setForms] = useState(EMPTY);
   const [tab, setTab] = useState('earthworks');
+  const [editingId, setEditingId] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -147,14 +148,32 @@ export default function EngineeringTechnicalRecordsView({ organizationId, permis
     if (!canManage || !projectId) return;
     setBusy(true); setError(''); setNotice('');
     try {
-      const payload = { ...forms[tab] };
-      Object.keys(payload).forEach((key) => { if (payload[key] === '') delete payload[key]; });
-      await apiRequest(`/projects/${projectId}/${CONFIG[tab].endpoint}/`, { method: 'POST', body: payload, organizationId });
+      const payload = Object.fromEntries(CONFIG[tab].fields
+        .map((field) => [field[0], forms[tab][field[0]]])
+        .filter(([, value]) => value !== '' && value !== undefined && value !== null));
+      const path = editingId
+        ? `/${CONFIG[tab].endpoint}/${editingId}/`
+        : `/projects/${projectId}/${CONFIG[tab].endpoint}/`;
+      await apiRequest(path, { method: editingId ? 'PATCH' : 'POST', body: payload, organizationId });
       setForms((old) => ({ ...old, [tab]: { ...EMPTY[tab] } }));
-      setNotice(`${CONFIG[tab].title} record created.`);
+      setNotice(`${CONFIG[tab].title} record ${editingId ? 'updated' : 'created'}.`);
+      setEditingId('');
       setRefreshKey((v) => v + 1);
     } catch (e) { setError(e.message || 'The record could not be saved.'); }
     finally { setBusy(false); }
+  };
+
+  const startEdit = (key, record) => {
+    setTab(key);
+    setEditingId(record.id);
+    setForms((old) => ({ ...old, [key]: { ...EMPTY[key], ...Object.fromEntries(CONFIG[key].fields.map((field) => [field[0], record[field[0]] ?? ''])) } }));
+    setError('');
+    setNotice('');
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const cancelEdit = () => {
+    setEditingId('');
+    setForms((old) => ({ ...old, [tab]: { ...EMPTY[tab] } }));
   };
 
   if (!canView) return <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">Your role does not have permission to view engineering records.</div>;
@@ -173,16 +192,16 @@ export default function EngineeringTechnicalRecordsView({ organizationId, permis
       <div className="rounded-xl border border-slate-200 bg-white p-4"><div className="text-sm font-semibold text-slate-800">{selectedProject.code} · {selectedProject.name}</div><p className="mt-1 text-xs text-slate-500">Existing structure: {records.wbs.length} WBS items · {records.packages.length} work packages · {records.alignments.length} road alignments · {sections.length} road sections</p></div>
       <div className="flex flex-wrap gap-2">{Object.keys(CONFIG).map((key) => <button key={key} type="button" onClick={() => setTab(key)} className={`rounded-lg px-3 py-2 text-xs font-medium ${tab === key ? 'bg-violet-700 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>{CONFIG[key].title}</button>)}</div>
       <section className="rounded-xl border border-slate-200 bg-white p-4">
-        <div className="mb-4"><h2 className="text-sm font-semibold text-slate-900">Add {config.title.toLowerCase()} record</h2><p className="mt-1 text-xs text-slate-500">All measurements are stored against the selected project. Road chainage is in metres.</p></div>
+        <div className="mb-4"><h2 className="text-sm font-semibold text-slate-900">{editingId ? 'Edit' : 'Add'} {config.title.toLowerCase()} record</h2><p className="mt-1 text-xs text-slate-500">All measurements are stored against the selected project. Road chainage is in metres.</p></div>
         {canManage ? <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {config.fields.map((field) => <Field key={field[0]} field={field} form={forms[tab]} setForm={(fn) => setForms((old) => ({ ...old, [tab]: typeof fn === 'function' ? fn(old[tab]) : fn }))} sites={sites} sections={sections} locations={locations} />)}
-          <div className="flex items-end"><button disabled={busy} type="submit" className="inline-flex items-center gap-2 rounded-lg bg-violet-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-800 disabled:opacity-50"><Plus size={14} />{busy ? 'Saving…' : 'Save record'}</button></div>
+          <div className="flex items-end"><div className="flex gap-2"><button disabled={busy} type="submit" className="inline-flex items-center gap-2 rounded-lg bg-violet-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-violet-800 disabled:opacity-50"><Plus size={14} />{busy ? 'Saving…' : editingId ? 'Update record' : 'Save record'}</button>{editingId && <button type="button" onClick={cancelEdit} className="rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600">Cancel</button>}</div></div>
         </form> : <p className="text-xs text-slate-500">You have view access. An engineering manager can create or update these records.</p>}
       </section>
-      <RecordTable title="Earthwork register" data={records.earthworks} columns={[{key:'code',label:'Code'},{key:'activity',label:'Activity',render:(r)=>label(r.activity)},{key:'start_chainage_m',label:'Start ch.'},{key:'end_chainage_m',label:'End ch.'},{key:'quantity_m3',label:'Quantity m³'},{key:'compaction_pct',label:'Compaction %'},{key:'status',label:'Status',render:(r)=>label(r.status)}]} />
-      <RecordTable title="Pavement layer register" data={records.pavement} columns={[{key:'code',label:'Code'},{key:'layer_type',label:'Layer',render:(r)=>label(r.layer_type)},{key:'material',label:'Material'},{key:'thickness_mm',label:'Thickness mm'},{key:'estimated_volume_m3',label:'Volume m³'},{key:'status',label:'Status',render:(r)=>label(r.status)}]} />
-      <RecordTable title="Bridge and structure register" data={records.bridges} columns={[{key:'code',label:'Code'},{key:'name',label:'Structure'},{key:'bridge_type',label:'Type',render:(r)=>label(r.bridge_type)},{key:'span_count',label:'Spans'},{key:'total_length_m',label:'Length m'},{key:'status',label:'Status',render:(r)=>label(r.status)}]} />
-      <RecordTable title="Drainage register" data={records.drainage} columns={[{key:'code',label:'Code'},{key:'drainage_type',label:'Type',render:(r)=>label(r.drainage_type)},{key:'material',label:'Material'},{key:'length_m',label:'Length m'},{key:'diameter_mm',label:'Diameter mm'},{key:'status',label:'Status',render:(r)=>label(r.status)}]} />
+      <RecordTable title="Earthwork register" data={records.earthworks} onEdit={canManage ? (record) => startEdit('earthworks', record) : null} columns={[{key:'code',label:'Code'},{key:'activity',label:'Activity',render:(r)=>label(r.activity)},{key:'start_chainage_m',label:'Start ch.'},{key:'end_chainage_m',label:'End ch.'},{key:'quantity_m3',label:'Quantity m³'},{key:'compaction_pct',label:'Compaction %'},{key:'status',label:'Status',render:(r)=>label(r.status)}]} />
+      <RecordTable title="Pavement layer register" data={records.pavement} onEdit={canManage ? (record) => startEdit('pavement', record) : null} columns={[{key:'code',label:'Code'},{key:'layer_type',label:'Layer',render:(r)=>label(r.layer_type)},{key:'material',label:'Material'},{key:'thickness_mm',label:'Thickness mm'},{key:'estimated_volume_m3',label:'Volume m³'},{key:'status',label:'Status',render:(r)=>label(r.status)}]} />
+      <RecordTable title="Bridge and structure register" data={records.bridges} onEdit={canManage ? (record) => startEdit('bridges', record) : null} columns={[{key:'code',label:'Code'},{key:'name',label:'Structure'},{key:'bridge_type',label:'Type',render:(r)=>label(r.bridge_type)},{key:'span_count',label:'Spans'},{key:'total_length_m',label:'Length m'},{key:'status',label:'Status',render:(r)=>label(r.status)}]} />
+      <RecordTable title="Drainage register" data={records.drainage} onEdit={canManage ? (record) => startEdit('drainage', record) : null} columns={[{key:'code',label:'Code'},{key:'drainage_type',label:'Type',render:(r)=>label(r.drainage_type)},{key:'material',label:'Material'},{key:'length_m',label:'Length m'},{key:'diameter_mm',label:'Diameter mm'},{key:'status',label:'Status',render:(r)=>label(r.status)}]} />
     </>}
   </div>;
 }
