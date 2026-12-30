@@ -61,6 +61,7 @@ export default function SubcontractorManagementView({ organizationId, permission
   const [projects, setProjects] = useState([]);
   const [projectId, setProjectId] = useState('');
   const [subcontracts, setSubcontracts] = useState([]);
+  const [budgetLines, setBudgetLines] = useState([]);
   const [subcontractId, setSubcontractId] = useState('');
   const [claims, setClaims] = useState([]);
   const [subcontractorContacts, setSubcontractorContacts] = useState([]);
@@ -113,15 +114,20 @@ export default function SubcontractorManagementView({ organizationId, permission
       setSubcontractId('');
       return;
     }
-    try {
-      const rows = rowsFrom(await apiRequest(`/projects/${projectId}/subcontracts/`, { organizationId }));
+    const [subcontractResult, budgetResult] = await Promise.allSettled([
+      apiRequest(`/projects/${projectId}/subcontracts/`, { organizationId }),
+      apiRequest(`/projects/${projectId}/budget/`, { organizationId }),
+    ]);
+    if (subcontractResult.status === 'fulfilled') {
+      const rows = rowsFrom(subcontractResult.value);
       setSubcontracts(rows);
       setSubcontractId((current) => current && rows.some((s) => String(s.id) === String(current)) ? current : String(rows[0]?.id || ''));
-    } catch (e) {
+    } else {
       setSubcontracts([]);
       setSubcontractId('');
-      setError(e.message || 'Unable to load project subcontracts.');
+      setError(subcontractResult.reason?.message || 'Unable to load project subcontracts.');
     }
+    setBudgetLines(budgetResult.status === 'fulfilled' ? rowsFrom(budgetResult.value) : []);
   }, [organizationId, projectId, refreshKey]);
 
   useEffect(() => { loadProjectSubcontracts(); }, [loadProjectSubcontracts]);
@@ -254,15 +260,16 @@ export default function SubcontractorManagementView({ organizationId, permission
               <Field label="Subcontractor"><Select required value={draft.subcontractor} onChange={(e) => setDraft({ ...draft, subcontractor: e.target.value })}><option value="">Select subcontractor</option>{subcontractorContacts.map((c) => <option key={c.id} value={c.id}>{c.display_name || c.name || c.email}</option>)}</Select></Field>
               <Field label="Scope of work"><Input required maxLength={300} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></Field>
               <div className="grid gap-3 sm:grid-cols-2"><Field label="Contract sum"><Input required type="number" min="0.01" step="0.01" value={draft.contract_sum} onChange={(e) => setDraft({ ...draft, contract_sum: e.target.value })} /></Field><Field label="Retention (%)"><Input required type="number" min="0" max="100" step="0.01" value={draft.retention_percent} onChange={(e) => setDraft({ ...draft, retention_percent: e.target.value })} /></Field></div>
-              <Field label="Project budget line (optional)"><Select value={draft.budget_line} onChange={(e) => setDraft({ ...draft, budget_line: e.target.value })}><option value="">No budget line</option>{/* Budget lines are optional; the API validates project ownership. */}</Select></Field>
+              <Field label="Project budget line (optional)"><Select value={draft.budget_line} onChange={(e) => setDraft({ ...draft, budget_line: e.target.value })}><option value="">No budget line</option>{budgetLines.map((line) => <option key={line.id} value={line.id}>{line.description}</option>)}</Select></Field>
               <Button type="submit" disabled={busy || !subcontractorContacts.length}><Plus size={14} /> Create subcontract</Button>
+              <p className="text-[11px] text-slate-500">To certify claims, the selected contact must also have the Supplier role so the generated purchase bill can be paid.</p>
               {!subcontractorContacts.length && <p className="text-xs text-amber-700">Add a contact with the Subcontractor role first.</p>}
             </form> : <p className="text-sm text-slate-500">Creating subcontracts requires project management and contact viewing permissions.</p>}
           </Panel>
         </div>
 
         {selectedSubcontract && <Panel title="Progress claims" description={`Claims for ${selectedSubcontract.subcontractor_name || 'the selected subcontractor'} · ${selectedSubcontract.description}`}>
-          {canProjectManage && <form onSubmit={createClaim} className="mb-4 grid gap-3 border-b border-slate-100 pb-4 sm:grid-cols-[160px_180px_1fr_auto]">
+          {canMoney && <form onSubmit={createClaim} className="mb-4 grid gap-3 border-b border-slate-100 pb-4 sm:grid-cols-[160px_180px_1fr_auto]">
             <Field label="Claim date"><Input required type="date" value={claimDraft.claim_date} onChange={(e) => setClaimDraft({ ...claimDraft, claim_date: e.target.value })} /></Field>
             <Field label="Gross claim"><Input required type="number" min="0.01" step="0.01" value={claimDraft.gross_amount} onChange={(e) => setClaimDraft({ ...claimDraft, gross_amount: e.target.value })} /></Field>
             <Field label="Description"><Input value={claimDraft.description} onChange={(e) => setClaimDraft({ ...claimDraft, description: e.target.value })} /></Field>
@@ -278,7 +285,7 @@ export default function SubcontractorManagementView({ organizationId, permission
             const postedBill = bill?.status === 'posted';
             return <tr key={claim.id} className="align-top"><td className="px-3 py-3 font-medium text-slate-800">#{claim.number}<p className="mt-1 font-normal text-slate-500">{claim.description || 'Progress claim'}</p></td><td className="px-3 py-3">{claim.claim_date}</td><td className="px-3 py-3">{money(claim.gross_amount, currency)}</td><td className="px-3 py-3">{money(claim.net_payable, currency)}</td><td className="px-3 py-3">{money(claim.retention_held, currency)}</td><td className="px-3 py-3">{claim.purchase_bill ? (bill ? bill.status : 'Bill not loaded') : 'Not certified'}</td><td className="px-3 py-3"><div className="flex flex-wrap gap-1"><span className="mr-1 rounded bg-slate-100 px-2 py-1">{claim.status}</span>{claim.status === 'draft' && canMoney && <><button type="button" disabled={busy} onClick={() => certifyClaim(claim)} className="rounded border border-violet-200 px-2 py-1 text-[10px] text-violet-800">Certify (create draft bill)</button><button type="button" disabled={busy} onClick={() => cancelClaim(claim)} className="rounded border border-rose-200 px-2 py-1 text-[10px] text-rose-700">Cancel</button></>}{claim.status === 'certified' && postedBill && canMoney && canViewAccounts && canViewBills && <><button type="button" disabled={busy || !paymentDraft.account} onClick={() => payClaim(claim)} className="rounded border border-emerald-200 px-2 py-1 text-[10px] text-emerald-700">Pay claim</button>{Number(claim.retention_held || 0) > 0 && <button type="button" disabled={busy || !paymentDraft.account} onClick={() => releaseRetention(claim)} className="rounded border border-violet-200 px-2 py-1 text-[10px] text-violet-700">Release retention</button>}</>}</div>{claim.status === 'certified' && !postedBill && <p className="mt-2 max-w-xs text-[10px] text-amber-700">Review and post the linked purchase bill in Invoices & Bills before recording payment.</p>}</td></tr>;
           })}</tbody></table></div> : <Empty>No claims have been submitted for this subcontract.</Empty>}
-          {canMoney && (!canViewAccounts || !canViewBills) && <p className="mt-3 text-xs text-amber-700">Claim certification is available, but recording payments requires account viewing and purchase-bill viewing permissions.</p>}
+          {canMoney && (!canViewAccounts || !canViewBills) && <p className="mt-3 text-xs text-amber-700">Claim certification is available. Recording payments additionally requires account viewing and purchase-bill viewing permissions.</p>}
           <p className="mt-3 text-[11px] text-slate-500">Certification creates a purchase bill for the gross claim and leaves it as a draft for review. Payment is enabled only after that bill is posted. Retention can be released only after the net claim amount has been paid; the backend enforces these accounting rules.</p>
         </Panel>}
       </>}
