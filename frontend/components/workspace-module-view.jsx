@@ -9,6 +9,7 @@ import PropertyPerformanceView from './workspace/property-performance-view';
 import FinancialOperationsView from './workspace/financial-operations-view';
 import FinancialReportsView from './workspace/financial-reports-view';
 import ConstructionManagementView from './workspace/construction-management-view';
+import SubcontractorManagementView from './workspace/subcontractor-management-view';
 import { rowsFrom, countFrom, labelFor, cellText } from '../utils/workspace-module';
 
 const MODULE_ENDPOINTS = {
@@ -322,6 +323,9 @@ export default function WorkspaceModuleView({ organizationId, moduleId, title, p
   }
   if (moduleId === 'projects') {
     return <ConstructionManagementView organizationId={organizationId} title={title} permissions={permissions} />;
+  }
+  if (moduleId === 'subcontractors') {
+    return <SubcontractorManagementView organizationId={organizationId} permissions={permissions} />;
   }
   if (moduleId === 'invoices_bills' || moduleId === 'banking') {
     return <FinancialOperationsView organizationId={organizationId} moduleId={moduleId} title={title} permissions={permissions} />;
