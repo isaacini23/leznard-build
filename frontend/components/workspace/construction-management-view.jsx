@@ -102,7 +102,7 @@ export default function ConstructionManagementView({ organizationId, title, perm
   const [notice, setNotice] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
 
-  const [projectDraft, setProjectDraft] = useState({ code: '', name: '', client: '', start_date: '', end_date: '', site_address: '', contract_value: '0', client_retention_percent: '0', notes: '' });
+  const [projectDraft, setProjectDraft] = useState({ code: '', name: '', client: '', status: 'planning', start_date: '', end_date: '', site_address: '', contract_value: '0', client_retention_percent: '0', notes: '' });
   const [siteDraft, setSiteDraft] = useState({ site_code: '', name: '', site_type: 'building', address: '', location_description: '', start_date: '', expected_completion_date: '' });
   const [diaryDraft, setDiaryDraft] = useState({ report_date: dateToday(), weather: '', working_conditions: '', workers_on_site: '0', work_activities: '', work_progress: '', quantities_completed: '', materials_received: '', materials_used: '', equipment_present: '', delays_and_reasons: '', site_instructions: '', safety_observations: '', safety_incidents: '', general_remarks: '' });
   const [budgetDraft, setBudgetDraft] = useState({ cost_type: 'materials', description: '', budget_amount: '' });
@@ -194,7 +194,7 @@ export default function ConstructionManagementView({ organizationId, title, perm
         ? await apiRequest(`/projects/${projectId}/`, { method: 'PATCH', body, organizationId })
         : await apiRequest('/projects/', { method: 'POST', body, organizationId });
       if (!editingProject && saved?.id) setProjectId(String(saved.id));
-      setProjectDraft({ code: '', name: '', client: '', start_date: '', end_date: '', site_address: '', contract_value: '0', client_retention_percent: '0', notes: '' });
+      setProjectDraft({ code: '', name: '', client: '', status: 'planning', start_date: '', end_date: '', site_address: '', contract_value: '0', client_retention_percent: '0', notes: '' });
       setEditingProject(false);
     }, editingProject ? 'Project details updated.' : 'Project created.');
   }
@@ -407,7 +407,7 @@ export default function ConstructionManagementView({ organizationId, title, perm
               <Field label="Budget line (optional)"><Select value={costDraft.budget_line} onChange={(e) => setCostDraft({ ...costDraft, budget_line: e.target.value })}><option value="">Unallocated project cost</option>{budgetLines.map((b) => <option key={b.id} value={b.id}>{b.description}</option>)}</Select></Field>
               <Button type="submit" disabled={busy || !purchaseBills.length}><Plus size={14} /> Link bill to project</Button>
             </form>}
-            <div className="mt-4"><Table columns={[{ key: 'number', label: 'Bill' }, { key: 'status', label: 'Status' }, { key: 'amount', label: 'Amount', render: (r) => money(r.amount, currency) }, { key: 'budget_line', label: 'Budget line', render: (r) => budgetLines.find((b) => String(b.id) === String(r.budget_line))?.description || 'Unallocated' }]} rows={projectCosts} empty="No purchase bills linked to this project." /></div>
+            <div className="mt-4"><Table columns={[{ key: 'number', label: 'Bill' }, { key: 'status', label: 'Status' }, { key: 'amount', label: 'Bill subtotal', render: (r) => r.amount }, { key: 'budget_line', label: 'Budget line', render: (r) => budgetLines.find((b) => String(b.id) === String(r.budget_line))?.description || 'Unallocated' }]} rows={projectCosts} empty="No purchase bills linked to this project." /></div>
           </Panel>
         </div>
         <Panel title="Contract variations" description="Variations change the effective contract value only after approval.">
