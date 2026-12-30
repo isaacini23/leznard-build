@@ -74,7 +74,10 @@ export default function ConstructionManagementView({ organizationId, title, perm
   const canDiaryPrepare = has('construction.diary.prepare');
   const canDiarySubmit = has('construction.diary.submit');
   const canDiaryApprove = has('construction.diary.approve');
+  const canItemView = has('inventory.item.view');
+  const canStoreView = has('inventory.store.view');
   const canStockView = has('inventory.stock.view');
+  const canViewMaterials = canItemView || canStoreView || canStockView;
   const canStockMove = has('inventory.stock.movement.manage');
   const canStockReserve = has('inventory.stock.reservation.manage');
   const canRecordProjectMoney = has('construction.payment.record');
@@ -129,8 +132,8 @@ export default function ConstructionManagementView({ organizationId, title, perm
       apiRequest('/projects/', { organizationId }),
       apiRequest('/contacts/?role=customer&is_active=true', { organizationId }),
       apiRequest('/organizations/current/', { organizationId }),
-      canStockView ? apiRequest('/inventory/items/', { organizationId }) : Promise.resolve([]),
-      canStockView ? apiRequest('/inventory/stores/', { organizationId }) : Promise.resolve([]),
+      canItemView ? apiRequest('/inventory/items/', { organizationId }) : Promise.resolve([]),
+      canStoreView ? apiRequest('/inventory/stores/', { organizationId }) : Promise.resolve([]),
       canStockView ? apiRequest('/inventory/stock-balances/', { organizationId }) : Promise.resolve([]),
       canStockView ? apiRequest('/inventory/reservations/', { organizationId }) : Promise.resolve([]),
       canStockView ? apiRequest('/inventory/stock-movements/', { organizationId }) : Promise.resolve([]),
@@ -150,7 +153,7 @@ export default function ConstructionManagementView({ organizationId, title, perm
     if (movementResult.status === 'fulfilled') setMovements(rowsFrom(movementResult.value));
     if (billResult.status === 'fulfilled') setPurchaseBills(rowsFrom(billResult.value));
     setLoading(false);
-  }, [organizationId, canStockView, has, refreshKey]);
+  }, [organizationId, canItemView, canStoreView, canStockView, has, refreshKey]);
 
   useEffect(() => { loadBase(); }, [loadBase]);
 
@@ -394,13 +397,13 @@ export default function ConstructionManagementView({ organizationId, title, perm
       </div>}
 
       {tab === 'materials' && <div className="space-y-5">
-        {!canStockView ? <Empty>Your role does not include inventory stock viewing permission.</Empty> : <>
-          <div className="grid gap-3 sm:grid-cols-3"><Stat label="Inventory items" value={items.length} /><Stat label="Stores available" value={stores.length} /><Stat label="Stock balance rows" value={balances.length} /></div>
-          <Panel title="Stock balances" description="Live inventory balances. Select a project reference when reserving or issuing materials.">
+        {!canViewMaterials ? <Empty>Your role does not include inventory item, store or stock viewing permission.</Empty> : <>
+          <div className="grid gap-3 sm:grid-cols-3"><Stat label="Inventory items" value={canItemView ? items.length : 'Restricted'} /><Stat label="Stores available" value={canStoreView ? stores.length : 'Restricted'} /><Stat label="Stock balance rows" value={canStockView ? balances.length : 'Restricted'} /></div>
+          {canStockView ? <Panel title="Stock balances" description="Live inventory balances. Select a project reference when reserving or issuing materials.">
             <Table columns={[{ key: 'sku', label: 'SKU' }, { key: 'item', label: 'Item ID' }, { key: 'store_code', label: 'Store' }, { key: 'on_hand', label: 'On hand' }, { key: 'reserved', label: 'Reserved' }, { key: 'available', label: 'Available' }]} rows={balances} />
-          </Panel>
+          </Panel> : <Empty>Your role can view some inventory records but does not include stock balance viewing.</Empty>}
           <div className="grid gap-5 xl:grid-cols-2">
-            {canStockMove && <Panel title="Receive or issue materials" description="Creates and posts a stock movement in the existing inventory ledger.">
+            {canStockMove && canItemView && canStoreView && <Panel title="Receive or issue materials" description="Creates and posts a stock movement in the existing inventory ledger.">
               <form onSubmit={createMaterialMovement} className="grid gap-3 sm:grid-cols-2">
                 <Field label="Movement"><Select value={materialDraft.movement_type} onChange={(e) => setMaterialDraft({ ...materialDraft, movement_type: e.target.value })}><option value="issue">Issue to project</option><option value="receipt">Receive into store</option></Select></Field>
                 <Field label="Date"><Input type="date" required value={materialDraft.movement_date} onChange={(e) => setMaterialDraft({ ...materialDraft, movement_date: e.target.value })} /></Field>
@@ -412,7 +415,7 @@ export default function ConstructionManagementView({ organizationId, title, perm
                 <div className="sm:col-span-2"><Button type="submit" disabled={busy || !items.length || !stores.length}><Truck size={14} /> Create and post movement</Button></div>
               </form>
             </Panel>}
-            {canStockReserve && <Panel title="Reserve materials" description="Places an inventory reservation with the selected project's code as the reference.">
+            {canStockReserve && canItemView && canStoreView && <Panel title="Reserve materials" description="Places an inventory reservation with the selected project's code as the reference.">
               <form onSubmit={reserveMaterial} className="grid gap-3">
                 <Field label="Material"><Select required value={reservationDraft.item} onChange={(e) => setReservationDraft({ ...reservationDraft, item: e.target.value })}><option value="">Select item</option>{items.map((i) => <option key={i.id} value={i.id}>{i.sku} · {i.name}</option>)}</Select></Field>
                 <Field label="Store"><Select required value={reservationDraft.store} onChange={(e) => setReservationDraft({ ...reservationDraft, store: e.target.value })}><option value="">Select store</option>{stores.map((s) => <option key={s.id} value={s.id}>{s.code} · {s.name}</option>)}</Select></Field>
@@ -421,12 +424,13 @@ export default function ConstructionManagementView({ organizationId, title, perm
               </form>
             </Panel>}
           </div>
-          <Panel title="Project reservations" description="Reservations are identified by the project code in their reference.">
+          {canStockView && <Panel title="Project reservations" description="Reservations are identified by the project code in their reference.">
             <Table columns={[{ key: 'item_sku', label: 'SKU' }, { key: 'store_code', label: 'Store' }, { key: 'quantity', label: 'Quantity' }, { key: 'reference', label: 'Reference' }, { key: 'status', label: 'Status' }, { key: 'actions', label: 'Action', render: (r) => r.status === 'active' && canStockReserve ? <button type="button" onClick={() => runAction(() => apiRequest(`/inventory/reservations/${r.id}/release/`, { method: 'POST', organizationId }), 'Stock reservation released.')} className="rounded border border-slate-200 px-2 py-1 text-[10px]">Release</button> : '—' }]} rows={reservations.filter((r) => String(r.reference || '').includes(selectedProject?.code || ''))} />
-          </Panel>
-          <Panel title="Recent stock movements" description="The project code is stored as the movement reference and in its notes.">
+          </Panel>}
+          {canStockView && <Panel title="Recent stock movements" description="The project code is stored as the movement reference and in its notes.">
             <Table columns={[{ key: 'movement_date', label: 'Date' }, { key: 'movement_type', label: 'Type' }, { key: 'reference', label: 'Reference' }, { key: 'reason', label: 'Reason' }, { key: 'status', label: 'Status' }]} rows={movements.filter((m) => String(m.reference || '').includes(selectedProject?.code || '')).slice(0, 20)} />
-          </Panel>
+          </Panel>}
+          {(canStockMove || canStockReserve) && (!canItemView || !canStoreView) && <p className="text-xs text-amber-700">Your role can perform some stock actions, but viewing both inventory items and stores is required to select materials here. Ask an organization administrator to grant the relevant catalogue permissions.</p>}
           <p className="text-[11px] text-amber-700">Important: inventory issues and reservations update stock records only. They are not automatically valued or posted as project costs. Use the Cost Control tab to link posted purchase bills to project budgets.</p>
         </>}
       </div>}
