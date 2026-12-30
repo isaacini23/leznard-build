@@ -102,6 +102,12 @@ def test_bridge_and_drainage_registers_validate_structural_dimensions():
     })
     assert drain.status_code == 201, drain.content
     assert drain.json()["invert_level_out_m"] == "12.100"
+    outside_section = call(client, "post", f"/api/v1/projects/{project['id']}/drainage/", org, {
+        "site": site["id"], "road_section": _road_section(client, org, project, site, "RD-SECOND")["id"],
+        "code": "DR-OUTSIDE", "drainage_type": "culvert",
+        "start_chainage_m": "950", "end_chainage_m": "1050",
+    })
+    assert outside_section.status_code == 400
 
 
 def test_technical_records_are_tenant_scoped_and_cannot_reference_another_projects_road():
