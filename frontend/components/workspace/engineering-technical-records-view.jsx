@@ -102,9 +102,8 @@ export default function EngineeringTechnicalRecordsView({ organizationId, permis
     const result = await apiRequest('/projects/', { organizationId });
     const list = rows(result);
     setProjects(list);
-    if (!projectId && list.length) setProjectId(list[0].id);
-    if (projectId && !list.some((p) => p.id === projectId)) setProjectId(list[0]?.id || '');
-  }, [organizationId, projectId]);
+    setProjectId((current) => (current && list.some((p) => p.id === current) ? current : (list[0]?.id || '')));
+  }, [organizationId]);
 
   const loadProjectData = useCallback(async () => {
     if (!projectId) { setRecords({ earthworks: [], pavement: [], bridges: [], drainage: [], wbs: [], packages: [], alignments: [] }); return; }
