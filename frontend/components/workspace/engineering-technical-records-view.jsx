@@ -15,7 +15,7 @@ const CONFIG = {
   earthworks: {
     title: 'Earthworks', endpoint: 'earthworks',
     fields: [
-      ['code', 'Record code'], ['activity', 'Activity', 'select', ['clearing','excavation','embankment','filling','subgrade','compaction','haulage','disposal']],
+      ['site', 'Project site', 'site'], ['code', 'Record code'], ['activity', 'Activity', 'select', ['clearing','excavation','embankment','filling','subgrade','compaction','haulage','disposal']],
       ['material_classification', 'Material classification'], ['road_section', 'Road section', 'road'], ['start_chainage_m', 'Start chainage (m)', 'number'], ['end_chainage_m', 'End chainage (m)', 'number'],
       ['quantity_m3', 'Measured quantity (m³)', 'number'], ['moisture_content_pct', 'Moisture content (%)', 'number'], ['compaction_pct', 'Compaction (%)', 'number'], ['test_reference', 'Test reference'], ['status', 'Status', 'status'], ['remarks', 'Remarks', 'textarea'],
     ],
@@ -23,7 +23,7 @@ const CONFIG = {
   pavement: {
     title: 'Pavement layers', endpoint: 'pavement-layers',
     fields: [
-      ['code', 'Record code'], ['layer_type', 'Layer', 'select', ['formation','subgrade','selected_fill','subbase','base','binder','surface','shoulder']],
+      ['site', 'Project site', 'site'], ['code', 'Record code'], ['layer_type', 'Layer', 'select', ['formation','subgrade','selected_fill','subbase','base','binder','surface','shoulder']],
       ['material', 'Material'], ['road_section', 'Road section', 'road', true], ['start_chainage_m', 'Start chainage (m)', 'number', true], ['end_chainage_m', 'End chainage (m)', 'number', true],
       ['thickness_mm', 'Layer thickness (mm)', 'number', true], ['width_m', 'Layer width (m)', 'number', true], ['compaction_pct', 'Compaction (%)', 'number'], ['test_reference', 'Test reference'], ['status', 'Status', 'status'], ['remarks', 'Remarks', 'textarea'],
     ],
@@ -31,7 +31,7 @@ const CONFIG = {
   bridges: {
     title: 'Bridges and structures', endpoint: 'bridges',
     fields: [
-      ['code', 'Structure code'], ['name', 'Structure name'], ['bridge_type', 'Bridge type', 'select', ['beam','slab','box_girder','arch','suspension','pedestrian','other']],
+      ['site', 'Project site', 'site'], ['code', 'Structure code'], ['name', 'Structure name'], ['bridge_type', 'Bridge type', 'select', ['beam','slab','box_girder','arch','suspension','pedestrian','other']],
       ['engineering_location', 'Engineering location', 'location'], ['foundation_type', 'Foundation', 'select', ['spread','pile','caisson','other']], ['superstructure_type', 'Superstructure type'],
       ['span_count', 'Number of spans', 'number', true], ['total_length_m', 'Total length (m)', 'number', true], ['deck_width_m', 'Deck width (m)', 'number'], ['chainage_m', 'Chainage (m)', 'number'], ['status', 'Status', 'status'], ['remarks', 'Remarks', 'textarea'],
     ],
@@ -39,7 +39,7 @@ const CONFIG = {
   drainage: {
     title: 'Drainage and culverts', endpoint: 'drainage',
     fields: [
-      ['code', 'Asset code'], ['drainage_type', 'Drainage type', 'select', ['side_drain','culvert','box_culvert','pipe_culvert','channel','catchpit','manhole','outfall']],
+      ['site', 'Project site', 'site'], ['code', 'Asset code'], ['drainage_type', 'Drainage type', 'select', ['side_drain','culvert','box_culvert','pipe_culvert','channel','catchpit','manhole','outfall']],
       ['road_section', 'Road section', 'road'], ['engineering_location', 'Engineering location', 'location'], ['material', 'Material'],
       ['flow_direction', 'Flow direction', 'select', ['left','right','both','cross','longitudinal']],
       ['start_chainage_m', 'Start chainage (m)', 'number'], ['end_chainage_m', 'End chainage (m)', 'number'], ['length_m', 'Length (m)', 'number'],
