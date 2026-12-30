@@ -82,6 +82,7 @@ def test_bridge_and_drainage_registers_validate_structural_dimensions():
     client, org = register()
     project = _project(client, org, "CIV-004", "Bridge and drainage")
     site = _site(client, org, project)
+    section = _road_section(client, org, project, site)
     bridge = call(client, "post", f"/api/v1/projects/{project['id']}/bridges/", org, {
         "site": site["id"], "code": "BR-001", "name": "River crossing",
         "bridge_type": "beam", "foundation_type": "pile", "span_count": 3,
@@ -94,7 +95,7 @@ def test_bridge_and_drainage_registers_validate_structural_dimensions():
     })
     assert pipe_without_diameter.status_code == 400
     drain = call(client, "post", f"/api/v1/projects/{project['id']}/drainage/", org, {
-        "site": site["id"], "code": "DR-001", "drainage_type": "side_drain",
+        "site": site["id"], "road_section": section["id"], "code": "DR-001", "drainage_type": "side_drain",
         "material": "Reinforced concrete", "flow_direction": "left",
         "start_chainage_m": "200", "end_chainage_m": "280", "length_m": "80",
         "width_mm": "600", "depth_mm": "750", "invert_level_in_m": "12.500",
@@ -103,7 +104,7 @@ def test_bridge_and_drainage_registers_validate_structural_dimensions():
     assert drain.status_code == 201, drain.content
     assert drain.json()["invert_level_out_m"] == "12.100"
     outside_section = call(client, "post", f"/api/v1/projects/{project['id']}/drainage/", org, {
-        "site": site["id"], "road_section": _road_section(client, org, project, site, "RD-SECOND")["id"],
+        "site": site["id"], "road_section": section["id"],
         "code": "DR-OUTSIDE", "drainage_type": "culvert",
         "start_chainage_m": "950", "end_chainage_m": "1050",
     })
