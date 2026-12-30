@@ -15,31 +15,31 @@ const CONFIG = {
   earthworks: {
     title: 'Earthworks', endpoint: 'earthworks',
     fields: [
-      ['site', 'Project site', 'site'], ['code', 'Record code'], ['activity', 'Activity', 'select', ['clearing','excavation','embankment','filling','subgrade','compaction','haulage','disposal']],
+      ['site', 'Project site', 'site'], ['code', 'Record code', 'text', null, true], ['activity', 'Activity', 'select', ['clearing','excavation','embankment','filling','subgrade','compaction','haulage','disposal'], true],
       ['material_classification', 'Material classification'], ['road_section', 'Road section', 'road'], ['start_chainage_m', 'Start chainage (m)', 'number'], ['end_chainage_m', 'End chainage (m)', 'number'],
-      ['quantity_m3', 'Measured quantity (m³)', 'number'], ['moisture_content_pct', 'Moisture content (%)', 'number'], ['compaction_pct', 'Compaction (%)', 'number'], ['test_reference', 'Test reference'], ['status', 'Status', 'status'], ['remarks', 'Remarks', 'textarea'],
+      ['quantity_m3', 'Measured quantity (m³)', 'number', null, true], ['moisture_content_pct', 'Moisture content (%)', 'number'], ['compaction_pct', 'Compaction (%)', 'number'], ['test_reference', 'Test reference'], ['status', 'Status', 'status'], ['remarks', 'Remarks', 'textarea'],
     ],
   },
   pavement: {
     title: 'Pavement layers', endpoint: 'pavement-layers',
     fields: [
-      ['site', 'Project site', 'site'], ['code', 'Record code'], ['layer_type', 'Layer', 'select', ['formation','subgrade','selected_fill','subbase','base','binder','surface','shoulder']],
-      ['material', 'Material'], ['road_section', 'Road section', 'road', true], ['start_chainage_m', 'Start chainage (m)', 'number', true], ['end_chainage_m', 'End chainage (m)', 'number', true],
-      ['thickness_mm', 'Layer thickness (mm)', 'number', true], ['width_m', 'Layer width (m)', 'number', true], ['compaction_pct', 'Compaction (%)', 'number'], ['test_reference', 'Test reference'], ['status', 'Status', 'status'], ['remarks', 'Remarks', 'textarea'],
+      ['site', 'Project site', 'site'], ['code', 'Record code', 'text', null, true], ['layer_type', 'Layer', 'select', ['formation','subgrade','selected_fill','subbase','base','binder','surface','shoulder'], true],
+      ['material', 'Material', 'text', null, true], ['road_section', 'Road section', 'road', null, true], ['start_chainage_m', 'Start chainage (m)', 'number', null, true], ['end_chainage_m', 'End chainage (m)', 'number', null, true],
+      ['thickness_mm', 'Layer thickness (mm)', 'number', null, true], ['width_m', 'Layer width (m)', 'number', null, true], ['compaction_pct', 'Compaction (%)', 'number'], ['test_reference', 'Test reference'], ['status', 'Status', 'status'], ['remarks', 'Remarks', 'textarea'],
     ],
   },
   bridges: {
     title: 'Bridges and structures', endpoint: 'bridges',
     fields: [
-      ['site', 'Project site', 'site'], ['code', 'Structure code'], ['name', 'Structure name'], ['bridge_type', 'Bridge type', 'select', ['beam','slab','box_girder','arch','suspension','pedestrian','other']],
+      ['site', 'Project site', 'site'], ['code', 'Structure code', 'text', null, true], ['name', 'Structure name', 'text', null, true], ['bridge_type', 'Bridge type', 'select', ['beam','slab','box_girder','arch','suspension','pedestrian','other'], true],
       ['engineering_location', 'Engineering location', 'location'], ['foundation_type', 'Foundation', 'select', ['spread','pile','caisson','other']], ['superstructure_type', 'Superstructure type'],
-      ['span_count', 'Number of spans', 'number', true], ['total_length_m', 'Total length (m)', 'number', true], ['deck_width_m', 'Deck width (m)', 'number'], ['chainage_m', 'Chainage (m)', 'number'], ['status', 'Status', 'status'], ['remarks', 'Remarks', 'textarea'],
+      ['span_count', 'Number of spans', 'number', null, true], ['total_length_m', 'Total length (m)', 'number', null, true], ['deck_width_m', 'Deck width (m)', 'number'], ['chainage_m', 'Chainage (m)', 'number'], ['status', 'Status', 'status'], ['remarks', 'Remarks', 'textarea'],
     ],
   },
   drainage: {
     title: 'Drainage and culverts', endpoint: 'drainage',
     fields: [
-      ['site', 'Project site', 'site'], ['code', 'Asset code'], ['drainage_type', 'Drainage type', 'select', ['side_drain','culvert','box_culvert','pipe_culvert','channel','catchpit','manhole','outfall']],
+      ['site', 'Project site', 'site'], ['code', 'Asset code', 'text', null, true], ['drainage_type', 'Drainage type', 'select', ['side_drain','culvert','box_culvert','pipe_culvert','channel','catchpit','manhole','outfall'], true],
       ['road_section', 'Road section', 'road'], ['engineering_location', 'Engineering location', 'location'], ['material', 'Material'],
       ['flow_direction', 'Flow direction', 'select', ['left','right','both','cross','longitudinal']],
       ['start_chainage_m', 'Start chainage (m)', 'number'], ['end_chainage_m', 'End chainage (m)', 'number'], ['length_m', 'Length (m)', 'number'],
@@ -69,7 +69,7 @@ function Field({ field, form, setForm, sites, sections, locations }) {
       ? <textarea className={base} rows={2} value={value} onChange={(e) => update(e.target.value)} />
       : choices
         ? <select className={base} required={!!required} value={value} onChange={(e) => update(e.target.value)}><option value="">Select…</option>{choices.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
-        : <input className={base} type={type === 'number' ? 'number' : 'text'} step={type === 'number' ? '0.001' : undefined} min={type === 'number' ? '0' : undefined} required={!!required} value={value} onChange={(e) => update(e.target.value)} />}
+        : <input className={base} type={type === 'number' ? 'number' : 'text'} step={type === 'number' ? (key === 'span_count' ? '1' : '0.001') : undefined} min={type === 'number' ? (key === 'span_count' ? '1' : '0') : undefined} required={!!required} value={value} onChange={(e) => update(e.target.value)} />}
   </label>;
 }
 
