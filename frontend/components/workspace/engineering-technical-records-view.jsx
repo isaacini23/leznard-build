@@ -82,7 +82,7 @@ function RecordTable({ title, data, columns }) {
 
 export default function EngineeringTechnicalRecordsView({ organizationId, permissions = [], title = 'Engineering records' }) {
   const can = (code) => permissions.includes('*') || permissions.includes(code);
-  const canView = can('construction.engineering.structure.view');
+  const canView = can('construction.project.view') && can('construction.engineering.structure.view');
   const canManage = can('construction.engineering.structure.manage');
   const [projects, setProjects] = useState([]);
   const [projectId, setProjectId] = useState('');
