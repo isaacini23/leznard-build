@@ -65,7 +65,7 @@ function Stat({ label, value, hint }) {
 }
 
 export default function ConstructionManagementView({ organizationId, title, permissions = [] }) {
-  const has = (code) => permissions.includes('*') || permissions.includes(code);
+  const has = useCallback((code) => permissions.includes('*') || permissions.includes(code), [permissions]);
   const canProjectView = has('construction.project.view');
   const canProjectManage = has('construction.project.manage');
   const canSiteView = has('construction.site.view') || has('construction.site.view_all') || has('construction.site.manage') || canProjectManage;
