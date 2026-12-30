@@ -310,6 +310,7 @@ export default function ConstructionManagementView({ organizationId, title, perm
         {TABS.map((item) => { const Icon = item.icon; return <button key={item.id} type="button" onClick={() => setTab(item.id)} className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold ${tab === item.id ? 'bg-violet-700 text-white' : 'text-slate-600 hover:bg-slate-50'}`}><Icon size={14} />{item.label}</button>; })}
       </div>
 
+      {tab !== 'projects' && !selectedProject ? <Empty>Create or select a construction project before using site progress, materials, cost control or project reports.</Empty> : <>
       {tab === 'projects' && <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(320px,0.8fr)]">
         <Panel title="Project register" description="Projects already registered in the selected organization." action={<span className="rounded-full bg-violet-50 px-2.5 py-1 text-xs font-medium text-violet-800">{projects.length} projects</span>}>
           {projects.length ? <div className="space-y-2">{projects.map((p) => <button key={p.id} type="button" onClick={() => { setProjectId(String(p.id)); setEditingProject(false); }} className={`w-full rounded-lg border p-3 text-left transition ${String(projectId) === String(p.id) ? 'border-violet-300 bg-violet-50' : 'border-slate-200 hover:bg-slate-50'}`}><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-semibold text-slate-900">{p.code} · {p.name}</span><span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] text-slate-600">{projectStatusLabel(p.status)}</span></div><p className="mt-1 text-xs text-slate-500">{p.client_name || 'Client not returned'} · {money(p.contract_value, currency)}</p></button>)}</div> : <Empty>No construction projects yet. Create the first project using the form.</Empty>}
@@ -484,6 +485,7 @@ export default function ConstructionManagementView({ organizationId, title, perm
           <p className="text-[11px] text-slate-500">Project profit and cost figures follow the existing report service: posted purchase bills linked to this project are counted as actual costs; draft linked bills are pending. Inventory issues are not financially valued by this report.</p>
         </>}
       </div>}
+      </>}
     </div>
   );
 }
