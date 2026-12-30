@@ -68,8 +68,8 @@ export default function ConstructionManagementView({ organizationId, title, perm
   const has = useCallback((code) => permissions.includes('*') || permissions.includes(code), [permissions]);
   const canProjectView = has('construction.project.view');
   const canProjectManage = has('construction.project.manage');
-  const canSiteView = has('construction.site.view') || has('construction.site.view_all') || has('construction.site.manage') || canProjectManage;
-  const canSiteManage = has('construction.site.manage') || canProjectManage;
+  const canSiteView = has('construction.site.view');
+  const canSiteManage = has('construction.site.manage');
   const canDiaryView = has('construction.diary.view') || has('construction.diary.view_all') || has('construction.diary.prepare') || has('construction.diary.approve');
   const canDiaryPrepare = has('construction.diary.prepare');
   const canDiarySubmit = has('construction.diary.submit');
@@ -204,7 +204,7 @@ export default function ConstructionManagementView({ organizationId, title, perm
     if (!selectedProject) return;
     setProjectDraft({
       code: selectedProject.code || '', name: selectedProject.name || '', client: selectedProject.client || '',
-      start_date: selectedProject.start_date || '', end_date: selectedProject.end_date || '',
+      status: selectedProject.status || 'planning', start_date: selectedProject.start_date || '', end_date: selectedProject.end_date || '',
       site_address: selectedProject.site_address || '', contract_value: selectedProject.contract_value || '0',
       client_retention_percent: selectedProject.client_retention_percent || '0', notes: selectedProject.notes || '',
     });
