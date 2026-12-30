@@ -77,6 +77,7 @@ export default function ConstructionManagementView({ organizationId, title, perm
   const canStockView = has('inventory.stock.view');
   const canStockMove = has('inventory.stock.movement.manage');
   const canStockReserve = has('inventory.stock.reservation.manage');
+  const canRecordProjectMoney = has('construction.payment.record');
 
   const [tab, setTab] = useState('projects');
   const [projects, setProjects] = useState([]);
@@ -89,6 +90,8 @@ export default function ConstructionManagementView({ organizationId, title, perm
   const [budgetLines, setBudgetLines] = useState([]);
   const [variations, setVariations] = useState([]);
   const [projectCosts, setProjectCosts] = useState([]);
+  const [boqItems, setBoqItems] = useState([]);
+  const [valuations, setValuations] = useState([]);
   const [purchaseBills, setPurchaseBills] = useState([]);
   const [items, setItems] = useState([]);
   const [stores, setStores] = useState([]);
@@ -108,6 +111,10 @@ export default function ConstructionManagementView({ organizationId, title, perm
   const [budgetDraft, setBudgetDraft] = useState({ cost_type: 'materials', description: '', budget_amount: '' });
   const [variationDraft, setVariationDraft] = useState({ description: '', amount: '' });
   const [costDraft, setCostDraft] = useState({ purchase_bill: '', budget_line: '' });
+  const [boqDraft, setBoqDraft] = useState({ section: '', item_no: '', description: '', unit: 'no', quantity: '', rate: '' });
+  const [valuationMeasurements, setValuationMeasurements] = useState({});
+  const [valuationDate, setValuationDate] = useState(dateToday());
+  const [valuationDescription, setValuationDescription] = useState('');
   const [materialDraft, setMaterialDraft] = useState({ movement_type: 'issue', item: '', store: '', quantity: '', movement_date: dateToday(), reason: 'Issued to construction project', notes: '' });
   const [reservationDraft, setReservationDraft] = useState({ item: '', store: '', quantity: '' });
   const [siteSelected, setSiteSelected] = useState('');
@@ -149,7 +156,7 @@ export default function ConstructionManagementView({ organizationId, title, perm
 
   const loadProject = useCallback(async () => {
     if (!organizationId || !projectId) {
-      setSummary(null); setSites([]); setReports([]); setBudgetLines([]); setVariations([]); setProjectCosts([]);
+      setSummary(null); setSites([]); setReports([]); setBudgetLines([]); setVariations([]); setProjectCosts([]); setBoqItems([]); setValuations([]);
       return;
     }
     const requests = await Promise.allSettled([
@@ -158,12 +165,16 @@ export default function ConstructionManagementView({ organizationId, title, perm
       apiRequest(`/projects/${projectId}/budget/`, { organizationId }),
       apiRequest(`/projects/${projectId}/variations/`, { organizationId }),
       apiRequest(`/projects/${projectId}/costs/`, { organizationId }),
+      apiRequest(`/projects/${projectId}/boq/`, { organizationId }),
+      apiRequest(`/projects/${projectId}/valuations/`, { organizationId }),
     ]);
     setSummary(requests[0].status === 'fulfilled' ? requests[0].value : null);
     setSites(requests[1].status === 'fulfilled' ? rowsFrom(requests[1].value) : []);
     setBudgetLines(requests[2].status === 'fulfilled' ? rowsFrom(requests[2].value) : []);
     setVariations(requests[3].status === 'fulfilled' ? rowsFrom(requests[3].value) : []);
     setProjectCosts(requests[4].status === 'fulfilled' ? rowsFrom(requests[4].value) : []);
+    setBoqItems(requests[5].status === 'fulfilled' ? rowsFrom(requests[5].value?.items) : []);
+    setValuations(requests[6].status === 'fulfilled' ? rowsFrom(requests[6].value) : []);
     if (canSiteView && requests[1].status === 'fulfilled') {
       const loadedSites = rowsFrom(requests[1].value);
       const activeSite = siteSelected && loadedSites.some((s) => String(s.id) === String(siteSelected)) ? siteSelected : String(loadedSites[0]?.id || '');
@@ -227,6 +238,20 @@ export default function ConstructionManagementView({ organizationId, title, perm
     event.preventDefault();
     const saved = await runAction(() => apiRequest(`/projects/${projectId}/budget/`, { method: 'POST', body: budgetDraft, organizationId }), 'Budget line added.');
     if (saved) setBudgetDraft({ cost_type: 'materials', description: '', budget_amount: '' });
+  }
+
+  async function addBoqItem(event) {
+    event.preventDefault();
+    const saved = await runAction(() => apiRequest(`/projects/${projectId}/boq/`, { method: 'POST', body: boqDraft, organizationId }), 'BOQ item added.');
+    if (saved) setBoqDraft({ section: '', item_no: '', description: '', unit: 'no', quantity: '', rate: '' });
+  }
+
+  async function createValuation(event) {
+    event.preventDefault();
+    const measurements = Object.fromEntries(Object.entries(valuationMeasurements).filter(([, value]) => String(value).trim() !== ''));
+    if (!Object.keys(measurements).length) { setError('Enter a new quantity completed to date for at least one BOQ item.'); return; }
+    const saved = await runAction(() => apiRequest(`/projects/${projectId}/valuations/`, { method: 'POST', organizationId, body: { measurements, valuation_date: valuationDate, description: valuationDescription, due_days: 14, post: false } }), 'Valuation recorded and its progress invoice left as a draft for review.');
+    if (saved) { setValuationMeasurements({}); setValuationDescription(''); }
   }
 
   async function addVariation(event) {
@@ -348,6 +373,22 @@ export default function ConstructionManagementView({ organizationId, title, perm
               <div className="sm:col-span-2"><Button type="submit" disabled={busy}><Plus size={14} /> Save daily report draft</Button></div>
             </form>}
           </Panel>}
+          <Panel title="Bill of quantities and measured progress" description="Enter cumulative quantities completed. A valuation creates a draft progress invoice for review; it does not post it automatically.">
+            {canProjectManage && <form onSubmit={addBoqItem} className="mb-4 grid gap-2 border-b border-slate-100 pb-4 sm:grid-cols-3">
+              <Field label="Section"><Input value={boqDraft.section} onChange={(e) => setBoqDraft({ ...boqDraft, section: e.target.value })} /></Field>
+              <Field label="Item number"><Input required value={boqDraft.item_no} onChange={(e) => setBoqDraft({ ...boqDraft, item_no: e.target.value })} /></Field>
+              <Field label="Description"><Input required value={boqDraft.description} onChange={(e) => setBoqDraft({ ...boqDraft, description: e.target.value })} /></Field>
+              <Field label="Unit (e.g. m3, m2, no)"><Input required value={boqDraft.unit} onChange={(e) => setBoqDraft({ ...boqDraft, unit: e.target.value })} /></Field>
+              <Field label="Contract quantity"><Input required type="number" min="0.001" step="0.001" value={boqDraft.quantity} onChange={(e) => setBoqDraft({ ...boqDraft, quantity: e.target.value })} /></Field>
+              <Field label="Rate"><Input required type="number" min="0" step="0.01" value={boqDraft.rate} onChange={(e) => setBoqDraft({ ...boqDraft, rate: e.target.value })} /></Field>
+              <div className="sm:col-span-3"><Button type="submit" disabled={busy}><Plus size={14} /> Add BOQ item</Button></div>
+            </form>}
+            {boqItems.length ? <form onSubmit={createValuation}>
+              <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-xs"><thead className="bg-slate-50 text-[10px] uppercase text-slate-500"><tr><th className="px-3 py-2">Item</th><th className="px-3 py-2">Description</th><th className="px-3 py-2">Contract qty</th><th className="px-3 py-2">Previously done</th><th className="px-3 py-2">New cumulative qty</th></tr></thead><tbody className="divide-y divide-slate-100">{boqItems.map((item) => <tr key={item.id}><td className="px-3 py-2">{item.item_no}</td><td className="px-3 py-2">{item.description}</td><td className="px-3 py-2">{item.quantity} {item.unit}</td><td className="px-3 py-2">{item.quantity_done}</td><td className="px-3 py-2"><Input type="number" min={item.quantity_done || '0'} max={item.quantity} step="0.001" placeholder={String(item.quantity_done || '0')} value={valuationMeasurements[item.id] || ''} onChange={(e) => setValuationMeasurements((current) => ({ ...current, [item.id]: e.target.value }))} /></td></tr>)}</tbody></table></div>
+              {canRecordProjectMoney ? <div className="mt-4 grid gap-3 sm:grid-cols-[180px_1fr_auto]"><Field label="Valuation date"><Input type="date" required value={valuationDate} onChange={(e) => setValuationDate(e.target.value)} /></Field><Field label="Description"><Input value={valuationDescription} onChange={(e) => setValuationDescription(e.target.value)} placeholder="Interim valuation / work measured" /></Field><div className="self-end"><Button type="submit" disabled={busy}><Save size={14} /> Record valuation</Button></div></div> : <p className="mt-3 text-xs text-slate-500">Your role can view BOQ progress but does not have permission to record a financial valuation.</p>}
+            </form> : <Empty>Add BOQ items to record measured work progress.</Empty>}
+            <div className="mt-5 border-t border-slate-100 pt-4"><h3 className="mb-3 text-xs font-semibold text-slate-800">Valuation history</h3><Table columns={[{ key: 'number', label: 'No.' }, { key: 'valuation_date', label: 'Date' }, { key: 'work_done_to_date', label: 'Work done to date', render: (r) => money(r.work_done_to_date, currency) }, { key: 'amount', label: 'This valuation', render: (r) => money(r.amount, currency) }, { key: 'invoice_number', label: 'Progress invoice' }]} rows={valuations} empty="No valuations have been recorded." /></div>
+          </Panel>
         </>}
       </div>}
 
