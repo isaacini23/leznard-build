@@ -70,7 +70,7 @@ export default function ConstructionManagementView({ organizationId, title, perm
   const canProjectManage = has('construction.project.manage');
   const canSiteView = has('construction.site.view');
   const canSiteManage = has('construction.site.manage');
-  const canDiaryView = has('construction.diary.view') || has('construction.diary.view_all') || has('construction.diary.prepare') || has('construction.diary.approve');
+  const canDiaryView = has('construction.diary.view');
   const canDiaryPrepare = has('construction.diary.prepare');
   const canDiarySubmit = has('construction.diary.submit');
   const canDiaryApprove = has('construction.diary.approve');
@@ -81,7 +81,6 @@ export default function ConstructionManagementView({ organizationId, title, perm
   const [tab, setTab] = useState('projects');
   const [projects, setProjects] = useState([]);
   const [projectId, setProjectId] = useState('');
-  const [projectForm, setProjectForm] = useState({ code: '', name: '', client: '', status: 'planning', start_date: '', end_date: '', site_address: '', contract_value: '0', client_retention_percent: '0', notes: '' });
   const [editingProject, setEditingProject] = useState(false);
   const [clients, setClients] = useState([]);
   const [sites, setSites] = useState([]);
@@ -182,8 +181,8 @@ export default function ConstructionManagementView({ organizationId, title, perm
 
   async function runAction(action, successMessage) {
     setBusy(true); setError(''); setNotice('');
-    try { await action(); setNotice(successMessage); setRefreshKey((v) => v + 1); }
-    catch (e) { setError(e.message || 'The request could not be completed.'); }
+    try { await action(); setNotice(successMessage); setRefreshKey((v) => v + 1); return true; }
+    catch (e) { setError(e.message || 'The request could not be completed.'); return false; }
     finally { setBusy(false); }
   }
 
@@ -213,33 +212,33 @@ export default function ConstructionManagementView({ organizationId, title, perm
 
   async function createSite(event) {
     event.preventDefault();
-    await runAction(() => apiRequest(`/projects/${projectId}/sites/`, { method: 'POST', body: { ...siteDraft, start_date: siteDraft.start_date || null, expected_completion_date: siteDraft.expected_completion_date || null }, organizationId }), 'Project site created.');
-    setSiteDraft({ site_code: '', name: '', site_type: 'building', address: '', location_description: '', start_date: '', expected_completion_date: '' });
+    const saved = await runAction(() => apiRequest(`/projects/${projectId}/sites/`, { method: 'POST', body: { ...siteDraft, start_date: siteDraft.start_date || null, expected_completion_date: siteDraft.expected_completion_date || null }, organizationId }), 'Project site created.');
+    if (saved) setSiteDraft({ site_code: '', name: '', site_type: 'building', address: '', location_description: '', start_date: '', expected_completion_date: '' });
   }
 
   async function createDiary(event) {
     event.preventDefault();
     const body = { ...diaryDraft, workers_on_site: Number(diaryDraft.workers_on_site || 0), quantities_completed: linesToArray(diaryDraft.quantities_completed), materials_received: linesToArray(diaryDraft.materials_received), materials_used: linesToArray(diaryDraft.materials_used), equipment_present: linesToArray(diaryDraft.equipment_present) };
-    await runAction(() => apiRequest(`/project-sites/${siteSelected}/daily-reports/`, { method: 'POST', body, organizationId }), 'Daily site report saved as a draft.');
-    setDiaryDraft((d) => ({ ...d, report_date: dateToday(), work_activities: '', work_progress: '', quantities_completed: '', materials_received: '', materials_used: '', equipment_present: '', delays_and_reasons: '', general_remarks: '' }));
+    const saved = await runAction(() => apiRequest(`/project-sites/${siteSelected}/daily-reports/`, { method: 'POST', body, organizationId }), 'Daily site report saved as a draft.');
+    if (saved) setDiaryDraft((d) => ({ ...d, report_date: dateToday(), work_activities: '', work_progress: '', quantities_completed: '', materials_received: '', materials_used: '', equipment_present: '', delays_and_reasons: '', general_remarks: '' }));
   }
 
   async function addBudgetLine(event) {
     event.preventDefault();
-    await runAction(() => apiRequest(`/projects/${projectId}/budget/`, { method: 'POST', body: budgetDraft, organizationId }), 'Budget line added.');
-    setBudgetDraft({ cost_type: 'materials', description: '', budget_amount: '' });
+    const saved = await runAction(() => apiRequest(`/projects/${projectId}/budget/`, { method: 'POST', body: budgetDraft, organizationId }), 'Budget line added.');
+    if (saved) setBudgetDraft({ cost_type: 'materials', description: '', budget_amount: '' });
   }
 
   async function addVariation(event) {
     event.preventDefault();
-    await runAction(() => apiRequest(`/projects/${projectId}/variations/`, { method: 'POST', body: variationDraft, organizationId }), 'Variation saved as a draft for approval.');
-    setVariationDraft({ description: '', amount: '' });
+    const saved = await runAction(() => apiRequest(`/projects/${projectId}/variations/`, { method: 'POST', body: variationDraft, organizationId }), 'Variation saved as a draft for approval.');
+    if (saved) setVariationDraft({ description: '', amount: '' });
   }
 
   async function linkCost(event) {
     event.preventDefault();
-    await runAction(() => apiRequest(`/projects/${projectId}/costs/`, { method: 'POST', body: { purchase_bill: costDraft.purchase_bill, budget_line: costDraft.budget_line || null }, organizationId }), 'Purchase bill linked to this project.');
-    setCostDraft({ purchase_bill: '', budget_line: '' });
+    const saved = await runAction(() => apiRequest(`/projects/${projectId}/costs/`, { method: 'POST', body: { purchase_bill: costDraft.purchase_bill, budget_line: costDraft.budget_line || null }, organizationId }), 'Purchase bill linked to this project.');
+    if (saved) setCostDraft({ purchase_bill: '', budget_line: '' });
   }
 
   async function createMaterialMovement(event) {
@@ -248,7 +247,7 @@ export default function ConstructionManagementView({ organizationId, title, perm
     const line = { item: materialDraft.item, quantity: materialDraft.quantity };
     if (materialDraft.movement_type === 'issue') line.from_store = materialDraft.store;
     else line.to_store = materialDraft.store;
-    await runAction(async () => {
+    const saved = await runAction(async () => {
       const created = await apiRequest('/inventory/stock-movements/', { method: 'POST', organizationId, body: {
         movement_type: materialDraft.movement_type, movement_date: materialDraft.movement_date, idempotency_key: idempotencyKey,
         reference: selectedProject?.code || selectedProject?.name || 'Construction project',
@@ -257,19 +256,18 @@ export default function ConstructionManagementView({ organizationId, title, perm
       } });
       if (created?.id) await apiRequest(`/inventory/stock-movements/${created.id}/post/`, { method: 'POST', organizationId });
     }, 'Stock movement posted. It is recorded in inventory; it does not automatically become a project financial cost.');
-    setMaterialDraft((d) => ({ ...d, quantity: '', notes: '' }));
+    if (saved) setMaterialDraft((d) => ({ ...d, quantity: '', notes: '' }));
   }
 
   async function reserveMaterial(event) {
     event.preventDefault();
-    await runAction(() => apiRequest('/inventory/reservations/', { method: 'POST', organizationId, body: {
+    const saved = await runAction(() => apiRequest('/inventory/reservations/', { method: 'POST', organizationId, body: {
       item: reservationDraft.item, store: reservationDraft.store, quantity: reservationDraft.quantity,
       reference: selectedProject?.code || selectedProject?.name || 'Construction project',
     } }), 'Materials reserved for this project.');
-    setReservationDraft({ item: '', store: '', quantity: '' });
+    if (saved) setReservationDraft({ item: '', store: '', quantity: '' });
   }
 
-  const currentTab = TABS.find((t) => t.id === tab);
   const projectStatusLabel = (status) => ({ planning: 'Planning', active: 'Active', on_hold: 'On hold', completed: 'Completed', cancelled: 'Cancelled' }[status] || status || '—');
 
   if (loading) return <div className="rounded-xl border border-slate-200 bg-white p-8 text-sm text-slate-500">Loading construction workspace…</div>;
