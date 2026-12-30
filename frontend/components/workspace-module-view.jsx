@@ -8,6 +8,7 @@ import RealEstateWorkflows from './workspace/real-estate-workflows';
 import PropertyPerformanceView from './workspace/property-performance-view';
 import FinancialOperationsView from './workspace/financial-operations-view';
 import FinancialReportsView from './workspace/financial-reports-view';
+import EngineeringTechnicalRecordsView from './workspace/engineering-technical-records-view';
 import { rowsFrom, countFrom, labelFor, cellText } from '../utils/workspace-module';
 
 const MODULE_ENDPOINTS = {
@@ -142,24 +143,7 @@ function DataSection({ section, onNavigate }) {
   );
 }
 
-export default function WorkspaceModuleView({ organizationId, moduleId, title, permissions = [] }) {
-  if (moduleId === 'properties') {
-    return (
-      <div className="space-y-6">
-        <PropertyManagementView organizationId={organizationId} title={title} permissions={permissions} />
-        <PropertyPerformanceView organizationId={organizationId} permissions={permissions} />
-      </div>
-    );
-  }
-  if (moduleId === 'tenancies' || moduleId === 'rent_mgmt') {
-    return <RealEstateWorkflows organizationId={organizationId} moduleId={moduleId} title={title} permissions={permissions} />;
-  }
-  if (moduleId === 'accounting') {
-    return <FinancialReportsView organizationId={organizationId} permissions={permissions} />;
-  }
-  if (moduleId === 'invoices_bills' || moduleId === 'banking') {
-    return <FinancialOperationsView organizationId={organizationId} moduleId={moduleId} title={title} permissions={permissions} />;
-  }
+function GenericWorkspaceModuleView({ organizationId, moduleId, title, permissions = [] }) {
   const [sections, setSections] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -320,4 +304,14 @@ export default function WorkspaceModuleView({ organizationId, moduleId, title, p
       )}
     </div>
   );
+}
+export default function WorkspaceModuleView({ organizationId, moduleId, title, permissions = [] }) {
+  if (moduleId === 'properties') {
+    return <div className="space-y-6"><PropertyManagementView organizationId={organizationId} title={title} permissions={permissions} /><PropertyPerformanceView organizationId={organizationId} permissions={permissions} /></div>;
+  }
+  if (moduleId === 'tenancies' || moduleId === 'rent_mgmt') return <RealEstateWorkflows organizationId={organizationId} moduleId={moduleId} title={title} permissions={permissions} />;
+  if (moduleId === 'accounting') return <FinancialReportsView organizationId={organizationId} permissions={permissions} />;
+  if (moduleId === 'invoices_bills' || moduleId === 'banking') return <FinancialOperationsView organizationId={organizationId} moduleId={moduleId} title={title} permissions={permissions} />;
+  if (moduleId === 'boq_wbs') return <EngineeringTechnicalRecordsView organizationId={organizationId} title={title} permissions={permissions} />;
+  return <GenericWorkspaceModuleView organizationId={organizationId} moduleId={moduleId} title={title} permissions={permissions} />;
 }
