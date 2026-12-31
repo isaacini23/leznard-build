@@ -109,7 +109,7 @@ export default function ContactsManagementView({ organizationId, permissions = [
       });
       const existingRoles = editing ? (selected.roles || []).map((role) => role.role) : [];
       const toAdd = selectedRoles.filter((role) => !existingRoles.includes(role));
-      const toRemove = (selected.roles || []).filter((role) => !selectedRoles.includes(role.role));
+      const toRemove = editing ? (selected.roles || []).filter((role) => !selectedRoles.includes(role.role)) : [];
       for (const role of toAdd) {
         await apiRequest(`/contacts/${saved.id}/roles/`, {
           method: 'POST', body: { role }, organizationId,
