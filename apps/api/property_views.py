@@ -112,15 +112,25 @@ class UnitSerializer(serializers.ModelSerializer):
     building = serializers.PrimaryKeyRelatedField(
         queryset=Building.objects.none(), allow_null=True, required=False
     )
+    property_name = serializers.CharField(source="property.name", read_only=True)
+    property_owners = serializers.SerializerMethodField()
 
     class Meta:
         model = Unit
         fields = [
-            "id", "property", "building", "label", "unit_type", "accommodation_type", "bathroom_type",
-            "floor", "bedrooms", "bathrooms", "area_sqm", "rent_amount", "occupancy_status",
-            "available_from", "description",
+            "id", "property", "property_name", "property_owners", "building", "label",
+            "unit_type", "accommodation_type", "bathroom_type", "floor", "bedrooms",
+            "bathrooms", "area_sqm", "rent_amount", "occupancy_status", "available_from",
+            "description",
         ]
-        read_only_fields = ["id", "property"]
+        read_only_fields = ["id", "property", "property_name", "property_owners"]
+
+    def get_property_owners(self, obj):
+        ownerships = obj.property.ownerships.filter(end_date__isnull=True).select_related("owner")
+        return [
+            {"name": ownership.owner.display_name, "share_percent": str(ownership.share_percent)}
+            for ownership in ownerships
+        ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
