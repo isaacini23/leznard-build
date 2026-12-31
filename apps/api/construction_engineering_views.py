@@ -9,7 +9,8 @@ from rest_framework.views import APIView
 from apps.access.drf import require
 from apps.construction.models import (
     EngineeringLocation, Project, ProjectSite, RoadAlignment, RoadSection,
-    UnitOfMeasure, WorkBreakdownItem, WorkPackage,
+    UnitOfMeasure, WorkBreakdownItem, WorkPackage, EarthworkRecord,
+    PavementLayerRecord, BridgeRecord, DrainageRecord,
 )
 
 
@@ -206,3 +207,95 @@ class UnitOfMeasureListView(_EngineeringAPIView):
 
 class UnitOfMeasureDetailView(_DetailView):
     serializer_class, model = UnitOfMeasureSerializer, UnitOfMeasure
+
+
+class _TechnicalRecordSerializer(serializers.ModelSerializer):
+    project = serializers.PrimaryKeyRelatedField(read_only=True)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if "site" in self.fields:
+            self.fields["site"].queryset = ProjectSite.objects.all()
+        if "road_section" in self.fields:
+            self.fields["road_section"].queryset = RoadSection.objects.all()
+        if "engineering_location" in self.fields:
+            self.fields["engineering_location"].queryset = EngineeringLocation.objects.all()
+
+
+class EarthworkRecordSerializer(_TechnicalRecordSerializer):
+    class Meta:
+        model = EarthworkRecord
+        fields = [
+            "id", "project", "site", "road_section", "code", "activity", "material_classification",
+            "start_chainage_m", "end_chainage_m", "quantity_m3", "moisture_content_pct",
+            "compaction_pct", "test_reference", "status", "remarks", "created_at", "updated_at",
+        ]
+        read_only_fields = ["id", "project", "created_at", "updated_at"]
+
+
+class PavementLayerRecordSerializer(_TechnicalRecordSerializer):
+    class Meta:
+        model = PavementLayerRecord
+        fields = [
+            "id", "project", "site", "road_section", "code", "layer_type", "material",
+            "start_chainage_m", "end_chainage_m", "thickness_mm", "width_m",
+            "estimated_volume_m3", "compaction_pct", "test_reference", "status",
+            "remarks", "created_at", "updated_at",
+        ]
+        read_only_fields = ["id", "project", "estimated_volume_m3", "created_at", "updated_at"]
+
+
+class BridgeRecordSerializer(_TechnicalRecordSerializer):
+    class Meta:
+        model = BridgeRecord
+        fields = [
+            "id", "project", "site", "engineering_location", "code", "name", "bridge_type",
+            "foundation_type", "superstructure_type", "span_count", "total_length_m",
+            "deck_width_m", "chainage_m", "status", "remarks", "created_at", "updated_at",
+        ]
+        read_only_fields = ["id", "project", "created_at", "updated_at"]
+
+
+class DrainageRecordSerializer(_TechnicalRecordSerializer):
+    class Meta:
+        model = DrainageRecord
+        fields = [
+            "id", "project", "site", "road_section", "engineering_location", "code",
+            "drainage_type", "material", "flow_direction", "start_chainage_m", "end_chainage_m",
+            "length_m", "width_mm", "depth_mm", "diameter_mm", "invert_level_in_m",
+            "invert_level_out_m", "status", "remarks", "created_at", "updated_at",
+        ]
+        read_only_fields = ["id", "project", "created_at", "updated_at"]
+
+
+class EarthworkRecordListView(_ProjectCollection):
+    serializer_class, model = EarthworkRecordSerializer, EarthworkRecord
+
+
+class PavementLayerRecordListView(_ProjectCollection):
+    serializer_class, model = PavementLayerRecordSerializer, PavementLayerRecord
+
+
+class BridgeRecordListView(_ProjectCollection):
+    serializer_class, model = BridgeRecordSerializer, BridgeRecord
+
+
+class DrainageRecordListView(_ProjectCollection):
+    serializer_class, model = DrainageRecordSerializer, DrainageRecord
+
+
+class EarthworkRecordDetailView(_DetailView):
+    serializer_class, model = EarthworkRecordSerializer, EarthworkRecord
+
+
+class PavementLayerRecordDetailView(_DetailView):
+    serializer_class, model = PavementLayerRecordSerializer, PavementLayerRecord
+
+
+class BridgeRecordDetailView(_DetailView):
+    serializer_class, model = BridgeRecordSerializer, BridgeRecord
+
+
+class DrainageRecordDetailView(_DetailView):
+    serializer_class, model = DrainageRecordSerializer, DrainageRecord
+

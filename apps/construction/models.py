@@ -598,5 +598,6 @@ class SiteDiaryCorrection(_Validated):
 # Register optional engineering models alongside the existing construction domain.
 from .engineering_models import (  # noqa: E402,F401
     EngineeringLocation, RoadAlignment, RoadSection, UnitOfMeasure,
-    WorkBreakdownItem, WorkPackage,
+    WorkBreakdownItem, WorkPackage, EarthworkRecord, PavementLayerRecord,
+    BridgeRecord, DrainageRecord,
 )

@@ -195,7 +195,11 @@ export default function App() {
     const permissions = workspaceSummary?.me?.permissions || [];
     const visibleModules = (BUSINESS_MODULES[businessType] || BUSINESS_MODULES.other).filter((key) => {
       const required = MODULE_PERMISSIONS[key];
-      return !required || permissions.includes('*') || required.some((permission) => permissions.includes(permission));
+      if (!required || permissions.includes('*')) return true;
+      // The BOQ/WBS workspace combines project records with engineering registers,
+      // so both read permissions are required before showing the combined module.
+      if (key === 'boq_wbs') return required.every((permission) => permissions.includes(permission));
+      return required.some((permission) => permissions.includes(permission));
     });
     const groups = visibleModules.reduce((acc,key) => {
       const item = MODULE_DEFINITIONS[key];

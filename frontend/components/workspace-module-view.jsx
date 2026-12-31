@@ -10,6 +10,7 @@ import FinancialOperationsView from './workspace/financial-operations-view';
 import FinancialReportsView from './workspace/financial-reports-view';
 import ConstructionManagementView from './workspace/construction-management-view';
 import SubcontractorManagementView from './workspace/subcontractor-management-view';
+import EngineeringTechnicalRecordsView from './workspace/engineering-technical-records-view';
 import { rowsFrom, countFrom, labelFor, cellText } from '../utils/workspace-module';
 
 const MODULE_ENDPOINTS = {
@@ -326,6 +327,9 @@ export default function WorkspaceModuleView({ organizationId, moduleId, title, p
   }
   if (moduleId === 'subcontractors') {
     return <SubcontractorManagementView organizationId={organizationId} permissions={permissions} />;
+  }
+  if (moduleId === 'boq_wbs') {
+    return <div className="space-y-6"><GenericWorkspaceModuleView organizationId={organizationId} moduleId={moduleId} title={title} permissions={permissions} /><EngineeringTechnicalRecordsView organizationId={organizationId} title="Civil engineering technical records" permissions={permissions} /></div>;
   }
   if (moduleId === 'invoices_bills' || moduleId === 'banking') {
     return <FinancialOperationsView organizationId={organizationId} moduleId={moduleId} title={title} permissions={permissions} />;
