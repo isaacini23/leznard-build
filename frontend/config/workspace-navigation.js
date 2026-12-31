@@ -1,6 +1,6 @@
 // Sidebar metadata for the demo workspaces. Icons are presentation-only.
 import {
-  LayoutDashboard, Building2, HardHat, Key, Receipt, Wrench, Layers,
+  LayoutDashboard, Building2, HardHat, Key, Receipt, Wrench, Layers, ContactRound,
   Warehouse, Truck, Package, FileText, Landmark, BarChart3, Settings,
   Building, CheckSquare, UserPlus, Users
 } from 'lucide-react';
@@ -8,6 +8,9 @@ import {
 export const MODULE_DEFINITIONS = {
   // Common Core
   dashboard: { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, section: 'Overview' },
+
+  // Shared company directory
+  contacts: { id: 'contacts', label: 'Contacts', icon: ContactRound, section: 'People & Relationships' },
 
   // Real Estate Specific
   properties: { id: 'properties', label: 'Properties & Units', icon: Building2, section: 'Property Operations' },

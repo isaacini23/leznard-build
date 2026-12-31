@@ -3,14 +3,15 @@
 
 export const BUSINESS_TYPE_LABELS = { real_estate: 'Real Estate & Property Management', construction: 'Construction & Civil Engineering', general_business: 'General Business & Trading', logistics: 'Logistics & Transportation', accounting_firm: 'Accounting Firm', other: 'Other Business' };
 export const BUSINESS_MODULES = {
-      real_estate: ['dashboard','properties','tenancies','rent_mgmt','maintenance','invoices_bills','banking','accounting','settings'],
-      construction: ['dashboard','projects','boq_wbs','materials_stores','subcontractors','invoices_bills','banking','accounting','settings'],
-      general_business: ['dashboard','inventory_trade','invoices_bills','banking','accounting','settings'],
-      logistics: ['dashboard','inventory_trade','invoices_bills','banking','accounting','settings'],
-      accounting_firm: ['dashboard','invoices_bills','banking','accounting','settings'],
-      other: ['dashboard','invoices_bills','banking','accounting','settings']
+      real_estate: ['dashboard','contacts','properties','tenancies','rent_mgmt','maintenance','invoices_bills','banking','accounting','settings'],
+      construction: ['dashboard','contacts','projects','boq_wbs','materials_stores','subcontractors','invoices_bills','banking','accounting','settings'],
+      general_business: ['dashboard','contacts','inventory_trade','invoices_bills','banking','accounting','settings'],
+      logistics: ['dashboard','contacts','inventory_trade','invoices_bills','banking','accounting','settings'],
+      accounting_firm: ['dashboard','contacts','invoices_bills','banking','accounting','settings'],
+      other: ['dashboard','contacts','invoices_bills','banking','accounting','settings']
     };
 export const MODULE_PERMISSIONS = {
+      contacts: ['contacts.contact.view', 'contacts.contact.manage'],
       properties: ['properties.property.view'],
       tenancies: ['properties.lease.view'],
       rent_mgmt: ['properties.lease.view'],

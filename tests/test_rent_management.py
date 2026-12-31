@@ -238,3 +238,60 @@ def test_property_officer_can_record_only_tenant_rent_receipts():
         },
     )
     assert non_rent.status_code == 400
+
+
+def test_tenancy_renewal_closes_old_lease_and_carries_forward_rent_schedule():
+    client, org = register()
+    _, unit, tenant, old = active_tenancy(
+        client, org, start="2027-01-01", frequency="monthly"
+    )
+    schedule = configure_schedule(client, org, old, next_date="2027-02-01")
+
+    renewed = call(
+        client, "post", f"/api/v1/tenancies/{old['id']}/renew/", org,
+        {
+            "start_date": "2027-02-01",
+            "end_date": "2028-01-31",
+            "rent_amount": "150000.00",
+            "rent_frequency": "monthly",
+            "deposit_amount": "50000.00",
+            "notes": "Renewed lease",
+        },
+    )
+    assert renewed.status_code == 201, renewed.content
+    new = renewed.json()
+    assert new["status"] == "active"
+    assert new["tenant"] == tenant["id"]
+    assert new["unit"] == unit["id"]
+    assert new["renewed_from"] == old["id"]
+    assert new["rent_amount"] == "150000.00"
+
+    old_detail = call(client, "get", f"/api/v1/tenancies/{old['id']}/", org).json()
+    assert old_detail["status"] == "ended"
+    assert old_detail["end_date"] == "2027-01-31"
+
+    new_schedule = call(
+        client, "get", f"/api/v1/tenancies/{new['id']}/rent-schedule/", org
+    )
+    assert new_schedule.status_code == 200, new_schedule.content
+    assert new_schedule.json()["next_invoice_date"] == schedule["next_invoice_date"]
+    assert new_schedule.json()["is_active"] is True
+    old_schedule = call(
+        client, "get", f"/api/v1/tenancies/{old['id']}/rent-schedule/", org
+    )
+    assert old_schedule.status_code == 200
+    assert old_schedule.json()["is_active"] is False
+
+
+def test_tenancy_renewal_requires_next_unbilled_rent_date():
+    client, org = register()
+    _, _, _, tenancy = active_tenancy(
+        client, org, start="2027-01-01", frequency="monthly"
+    )
+    configure_schedule(client, org, tenancy, next_date="2027-02-01")
+    response = call(
+        client, "post", f"/api/v1/tenancies/{tenancy['id']}/renew/", org,
+        {"start_date": "2027-03-01"},
+    )
+    assert response.status_code == 400
+    assert "next unbilled rent invoice date" in str(response.json()).lower()

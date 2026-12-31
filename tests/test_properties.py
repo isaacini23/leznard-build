@@ -157,3 +157,112 @@ def test_available_units_include_property_name_and_current_owner():
         {"name": "Amina Property Holdings", "share_percent": "100.00"}
     ]
 
+
+def test_contacts_can_be_created_searched_role_managed_and_deactivated():
+    client, org = register()
+    created = call(
+        client, "post", "/api/v1/contacts/", org,
+        {
+            "contact_type": "individual",
+            "display_name": "Ada Okon",
+            "email": "ada@example.com",
+            "phone": "+2348012345678",
+        },
+    )
+    assert created.status_code == 201, created.content
+    contact = created.json()
+
+    tenant_role = call(
+        client, "post", f"/api/v1/contacts/{contact['id']}/roles/", org,
+        {"role": "tenant"},
+    )
+    owner_role = call(
+        client, "post", f"/api/v1/contacts/{contact['id']}/roles/", org,
+        {"role": "property_owner"},
+    )
+    assert tenant_role.status_code == 201, tenant_role.content
+    assert owner_role.status_code == 201, owner_role.content
+
+    result = call(
+        client, "get",
+        "/api/v1/contacts/?role=tenant&is_active=true&search=Ada",
+        org,
+    )
+    assert result.status_code == 200
+    assert len(result.json()["results"]) == 1
+    assert {role["role"] for role in result.json()["results"][0]["roles"]} == {
+        "tenant", "property_owner"
+    }
+
+    deactivated = call(
+        client, "patch", f"/api/v1/contacts/{contact['id']}/", org,
+        {"is_active": False},
+    )
+    assert deactivated.status_code == 200
+    assert deactivated.json()["is_active"] is False
+    assert call(
+        client, "get", "/api/v1/contacts/?is_active=true", org
+    ).json()["results"] == []
+    assert len(call(
+        client, "get", "/api/v1/contacts/?is_active=false", org
+    ).json()["results"]) == 1
+
+    removed = call(
+        client, "delete",
+        f"/api/v1/contacts/{contact['id']}/roles/{tenant_role.json()['id']}/",
+        org,
+    )
+    assert removed.status_code == 204
+    detail = call(client, "get", f"/api/v1/contacts/{contact['id']}/", org)
+    assert detail.status_code == 200
+    assert [role["role"] for role in detail.json()["roles"]] == ["property_owner"]
+
+
+def test_contacts_are_isolated_and_contact_permissions_are_enforced():
+    owner, org = register()
+    stranger, other_org = register("other@example.com", "Other Company")
+    contact = make_contact(owner, org, "Private Tenant", "tenant")
+
+    assert call(stranger, "get", "/api/v1/contacts/", other_org).json()["results"] == []
+    assert call(stranger, "get", f"/api/v1/contacts/{contact['id']}/", other_org).status_code == 404
+
+    employee = staff_client(org, "Employee", "contact-reader@example.com")
+    assert call(employee, "get", "/api/v1/contacts/", org).status_code == 200
+    assert call(
+        employee, "post", "/api/v1/contacts/", org,
+        {"display_name": "Should Not Be Created"},
+    ).status_code == 403
+
+
+def test_property_ownership_shares_are_validated_and_history_is_preserved():
+    client, org = register()
+    prop = make_property(client, org, "Ownership History Court").json()
+    first = make_contact(client, org, "First Owner", "property_owner")
+    second = make_contact(client, org, "Second Owner", "landlord")
+
+    first_row = call(
+        client, "post", f"/api/v1/properties/{prop['id']}/ownerships/", org,
+        {"owner": first["id"], "share_percent": "60.00", "start_date": "2026-01-01"},
+    )
+    assert first_row.status_code == 201, first_row.content
+    second_row = call(
+        client, "post", f"/api/v1/properties/{prop['id']}/ownerships/", org,
+        {"owner": second["id"], "share_percent": "40.00", "start_date": "2026-01-01"},
+    )
+    assert second_row.status_code == 201, second_row.content
+
+    over_allocated = call(
+        client, "post", f"/api/v1/properties/{prop['id']}/ownerships/", org,
+        {"owner": first["id"], "share_percent": "1.00"},
+    )
+    assert over_allocated.status_code == 400
+
+    ended = call(
+        client, "patch", f"/api/v1/ownerships/{first_row.json()['id']}/", org,
+        {"end_date": "2026-06-30"},
+    )
+    assert ended.status_code == 200, ended.content
+    history = call(client, "get", f"/api/v1/properties/{prop['id']}/ownerships/", org).json()
+    old = next(row for row in history if row["id"] == first_row.json()["id"])
+    assert old["end_date"] == "2026-06-30" and old["is_current"] is False
+    assert len([row for row in history if row["is_current"]]) == 1
