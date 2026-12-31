@@ -134,3 +134,26 @@ def test_properties_and_units_are_never_deleted_only_deactivated():
     sold = call(client, "patch", f"/api/v1/properties/{prop['id']}/", org, {"status": "sold"})
     assert sold.status_code == 200 and sold.json()["status"] == "sold"
     assert call(client, "get", f"/api/v1/units/{unit['id']}/", org).status_code == 200  # history kept
+
+def test_available_units_include_property_name_and_current_owner():
+    client, org = register()
+    owner = make_contact(client, org, "Amina Property Holdings", "property_owner")
+    prop = make_property(client, org, "Owner Court").json()
+    ownership = call(
+        client, "post", f"/api/v1/properties/{prop['id']}/ownerships/", org,
+        {"owner": owner["id"], "share_percent": "100.00"},
+    )
+    assert ownership.status_code == 201, ownership.content
+    unit = call(
+        client, "post", f"/api/v1/properties/{prop['id']}/units/", org,
+        {"label": "Flat 2B", "unit_type": "flat"},
+    )
+    assert unit.status_code == 201, unit.content
+
+    available = call(client, "get", "/api/v1/units/?available=1", org).json()["results"]
+    listed = next(row for row in available if row["id"] == unit.json()["id"])
+    assert listed["property_name"] == "Owner Court"
+    assert listed["property_owners"] == [
+        {"name": "Amina Property Holdings", "share_percent": "100.00"}
+    ]
+
