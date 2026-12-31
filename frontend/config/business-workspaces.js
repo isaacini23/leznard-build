@@ -10,7 +10,8 @@ export const BUSINESS_MODULES = {
       accounting_firm: ['dashboard','contacts','invoices_bills','banking','accounting','settings'],
       other: ['dashboard','contacts','invoices_bills','banking','accounting','settings']
     };
-export const MODULE_PERMISSIONS = {\n      contacts: ['contacts.contact.view'],
+export const MODULE_PERMISSIONS = {
+      contacts: ['contacts.contact.view'],
       properties: ['properties.property.view'],
       tenancies: ['properties.lease.view'],
       rent_mgmt: ['properties.lease.view'],
