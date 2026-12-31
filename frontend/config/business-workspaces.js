@@ -11,7 +11,7 @@ export const BUSINESS_MODULES = {
       other: ['dashboard','contacts','invoices_bills','banking','accounting','settings']
     };
 export const MODULE_PERMISSIONS = {
-      contacts: ['contacts.contact.view'],
+      contacts: ['contacts.contact.view', 'contacts.contact.manage'],
       properties: ['properties.property.view'],
       tenancies: ['properties.lease.view'],
       rent_mgmt: ['properties.lease.view'],
