@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Database, RefreshCw } from 'lucide-react';
 import { apiRequest } from '../lib/api';
-import PropertyManagementView from './property-management-view';\nimport ContactsManagementView from './workspace/contacts-management-view';
+import PropertyManagementView from './property-management-view';
+import ContactsManagementView from './workspace/contacts-management-view';
 import RealEstateWorkflows from './workspace/real-estate-workflows';
 import PropertyPerformanceView from './workspace/property-performance-view';
 import FinancialOperationsView from './workspace/financial-operations-view';
@@ -308,6 +309,9 @@ function GenericWorkspaceModuleView({ organizationId, moduleId, title, permissio
   );
 }
 export default function WorkspaceModuleView({ organizationId, moduleId, title, permissions = [] }) {
+  if (moduleId === 'contacts') {
+    return <ContactsManagementView organizationId={organizationId} title={title} permissions={permissions} />;
+  }
   if (moduleId === 'properties') {
     return (
       <div className="space-y-6">
